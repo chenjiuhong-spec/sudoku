@@ -1,0 +1,466 @@
+import { DifficultyId, GridSize, Language, VariantId } from './types';
+
+export interface VariantText {
+  name: string;
+  shortName: string;
+  tagline: string;
+  ruleSummary: string;
+  legendHtml: string;
+  sizeTag: string;
+}
+
+export interface SizeText {
+  label: string;
+  sub: string;
+}
+
+export interface DiffText {
+  name: string;
+  tagline: string;
+  pointsBadge: string;
+}
+
+export interface TranslationBundle {
+  appTitle: string;
+  appSubtitle: string;
+  leaderboard: string;
+  toggleSound: string;
+  featuredMode: string;
+  featuredDesc: string;
+  startGame: string;
+  selectVariantHeading: string;
+  bestPrefix: string;
+  variantsBack: string;
+  gridSizeBack: string;
+  back: string;
+  step2of3: string;
+  step3of3: string;
+  step2of2: string;
+  selectGridSize: string;
+  selectGridSizeDesc: string;
+  selectDifficulty: string;
+  best: string;
+  score: string;
+  mistakes: string;
+  undo: string;
+  erase: string;
+  notes: string;
+  notesOn: string;
+  notesOff: string;
+  hint: string;
+  pausedOverlay: string;
+  localArena: string;
+  lbSubtitle: string;
+  allModes: string;
+  allDifficulties: string;
+  lbEmpty: string;
+  gamePaused: string;
+  resume: string;
+  restartPuzzle: string;
+  changeMode: string;
+  settings: string;
+  languageLabel: string;
+  bgMusic: string;
+  sfx: string;
+  autoClearNotes: string;
+  highlightSame: string;
+  done: string;
+  puzzleSolved: string;
+  mistakeLimit: string;
+  basePlacement: string;
+  timeBonus: string;
+  accuracyBonus: string;
+  diffMultiplier: string;
+  finalScore: string;
+  progress: string;
+  scoreSoFar: string;
+  arcadeNickname: string;
+  nicknamePlaceholder: string;
+  save: string;
+  saved: string;
+  savedToLb: string;
+  secondChance: string;
+  newPuzzle: string;
+  viewLeaderboard: string;
+  mainMenu: string;
+  zoomFit: string;
+  samuraiHint: string;
+  cubeFaces: { U: string; L: string; F: string; R: string; B: string; D: string };
+  variants: Record<VariantId, VariantText>;
+  sizes: Record<GridSize, SizeText>;
+  difficulties: Record<DifficultyId, DiffText>;
+}
+
+export const TRANSLATIONS: Record<Language, TranslationBundle> = {
+  en: {
+    appTitle: 'Sudoku Logic Arena',
+    appSubtitle: 'Choose a puzzle mode or jump right in',
+    leaderboard: 'Leaderboard',
+    toggleSound: 'Toggle Sound',
+    featuredMode: 'FEATURED MODE',
+    featuredDesc: 'Classic 9×9 · Easy',
+    startGame: 'Start Game',
+    selectVariantHeading: '1. Select Sudoku Variant',
+    bestPrefix: 'Best:',
+    variantsBack: 'Variants',
+    gridSizeBack: 'Grid Size',
+    back: 'Back',
+    step2of3: 'Step 2 of 3',
+    step3of3: 'Step 3 of 3',
+    step2of2: 'Step 2 of 2',
+    selectGridSize: 'Select Grid Size',
+    selectGridSizeDesc: 'Classic Sudoku · Larger grids award higher score multipliers',
+    selectDifficulty: 'Select Difficulty',
+    best: 'Best',
+    score: 'Score',
+    mistakes: 'Mistakes',
+    undo: 'Undo',
+    erase: 'Erase',
+    notes: 'Notes',
+    notesOn: 'ON',
+    notesOff: 'OFF',
+    hint: 'Hint',
+    pausedOverlay: 'PAUSED',
+    localArena: 'Local Arena',
+    lbSubtitle: 'Top scores on this device · Filter by mode or difficulty',
+    allModes: 'All Modes',
+    allDifficulties: 'All Difficulties',
+    lbEmpty: 'No scores recorded for this filter yet. Solve a puzzle to claim #1!',
+    gamePaused: 'Game Paused',
+    resume: 'Resume',
+    restartPuzzle: 'Restart Puzzle',
+    changeMode: 'Change Mode',
+    settings: 'Settings',
+    languageLabel: 'Language',
+    bgMusic: 'Background Music',
+    sfx: 'Sound Effects',
+    autoClearNotes: 'Auto-Clear Notes',
+    highlightSame: 'Highlight Matching Digits',
+    done: 'Done',
+    puzzleSolved: 'Puzzle Solved!',
+    mistakeLimit: 'Mistake Limit Reached',
+    basePlacement: 'Base + Placement',
+    timeBonus: 'Time Bonus',
+    accuracyBonus: 'Accuracy Bonus',
+    diffMultiplier: 'Difficulty Multiplier',
+    finalScore: 'Final Score',
+    progress: 'Progress',
+    scoreSoFar: 'Score So Far',
+    arcadeNickname: 'Arcade Nickname',
+    nicknamePlaceholder: 'PLAYER 1',
+    save: 'Save',
+    saved: 'Saved',
+    savedToLb: 'Saved to Leaderboard!',
+    secondChance: 'Second Chance (+1 Life)',
+    newPuzzle: 'New Puzzle',
+    viewLeaderboard: 'View Leaderboard',
+    mainMenu: 'Main Menu',
+    zoomFit: 'Fit',
+    samuraiHint: 'Drag to pan · Use +/- to zoom',
+    cubeFaces: { U: 'TOP', L: 'LEFT', F: 'FRONT', R: 'RIGHT', B: 'BACK', D: 'BOT' },
+    variants: {
+      classic: {
+        name: 'Classic Sudoku',
+        shortName: 'Classic',
+        tagline: '4×4 to 16×16 grids',
+        ruleSummary: 'Every row, column, and box contains each symbol once.',
+        legendHtml: '',
+        sizeTag: '9×9',
+      },
+      killer: {
+        name: 'Killer Sudoku',
+        shortName: 'Killer',
+        tagline: '9×9 Sum Cages',
+        ruleSummary: 'Digits inside each dashed cage cannot repeat and must sum to the corner clue.',
+        legendHtml: '<span><strong>Killer:</strong> Dashed cages must sum to corner totals with no repeats</span>',
+        sizeTag: '9×9',
+      },
+      jigsaw: {
+        name: 'Jigsaw Sudoku',
+        shortName: 'Jigsaw',
+        tagline: '9×9 Irregular Regions',
+        ruleSummary: 'Standard 3×3 boxes are replaced by 9 irregular connected 9-cell regions.',
+        legendHtml: '<span><strong>Jigsaw:</strong> Each bold colored region must contain digits 1–9</span>',
+        sizeTag: '9×9',
+      },
+      consecutive: {
+        name: 'Consecutive Sudoku',
+        shortName: 'Consecutive',
+        tagline: '9×9 Adjacent ±1 Bars',
+        ruleSummary: 'White bars mark all adjacent pairs that differ by 1; unmarked pairs cannot.',
+        legendHtml: '<span><span class="legend-swatch legend-bar"></span>Bar = adjacent digits differ by 1</span>',
+        sizeTag: '9×9',
+      },
+      nonconsecutive: {
+        name: 'Non-Consecutive',
+        shortName: 'Non-Consec',
+        tagline: '9×9 No Adjacent ±1',
+        ruleSummary: 'No two orthogonally adjacent cells may contain consecutive digits (difference ≠ 1).',
+        legendHtml: '<span><strong>Non-Consecutive:</strong> Orthogonally adjacent cells can never differ by 1</span>',
+        sizeTag: '9×9',
+      },
+      window: {
+        name: 'Window (Hyper)',
+        shortName: 'Window',
+        tagline: '9×9 + 4 Inner Windows',
+        ruleSummary: 'The 4 shaded overlapping 3×3 inner windows must also contain digits 1–9.',
+        legendHtml: '<span><span class="legend-swatch legend-window"></span>Each shaded 3×3 window also uses 1–9</span>',
+        sizeTag: '9×9',
+      },
+      skyscraper: {
+        name: 'Skyscraper Sudoku',
+        shortName: 'Skyscraper',
+        tagline: '6×6 Visibility Clues',
+        ruleSummary: 'Outer clues count how many taller "skyscrapers" are visible from that side.',
+        legendHtml: '<span><strong>Skyscraper:</strong> Outer numbers count visible taller digits along each line</span>',
+        sizeTag: '6×6',
+      },
+      arrow: {
+        name: 'Arrow Sudoku',
+        shortName: 'Arrow',
+        tagline: '9×9 Sum Arrows',
+        ruleSummary: 'Digits along each arrow shaft must sum to the digit in its connected circle.',
+        legendHtml: '<span><strong>Arrow:</strong> Digits along each arrow shaft sum to its circle</span>',
+        sizeTag: '9×9',
+      },
+      diagonal: {
+        name: 'Diagonal (X-Sudoku)',
+        shortName: 'Diagonal',
+        tagline: '9×9 + Both Diagonals',
+        ruleSummary: 'Both main X-diagonals must also contain digits 1–9.',
+        legendHtml: '<span><strong>X-Sudoku:</strong> Both shaded diagonals also use 1–9</span>',
+        sizeTag: '9×9',
+      },
+      oddeven: {
+        name: 'Odd-Even Sudoku',
+        shortName: 'Odd-Even',
+        tagline: '9×9 Parity Markers',
+        ruleSummary: 'Circles hold odd digits (1,3,5,7,9); squares hold even (2,4,6,8).',
+        legendHtml: '<span><span class="legend-swatch legend-circle"></span>Odd (1,3,5,7,9)</span><span><span class="legend-swatch legend-square"></span>Even (2,4,6,8)</span>',
+        sizeTag: '9×9',
+      },
+      samurai: {
+        name: 'Samurai Sudoku',
+        shortName: 'Samurai',
+        tagline: '5 Overlapping 9×9 Grids',
+        ruleSummary: 'Five 9×9 grids share four 3×3 corner boxes. Overlap boxes obey both grids.',
+        legendHtml: '<span><strong>Samurai:</strong> 5 linked 9×9 grids · Drag to pan, +/- to zoom</span>',
+        sizeTag: '5×9×9',
+      },
+      cubenet: {
+        name: 'Cube Net 3D Sudoku',
+        shortName: 'Cube Net',
+        tagline: '6-Face Unfolded Cube',
+        ruleSummary: 'Each 3×3 face holds 1–9; rows & columns wrap onto adjacent faces with no repeats.',
+        legendHtml: '<span><strong>Cube Net:</strong> Each 3×3 face has 1–9 · Colored edges fold together in 3D</span>',
+        sizeTag: '6×3×3',
+      },
+    },
+    sizes: {
+      4: { label: '4×4 Mini', sub: '2×2 boxes · 1 – 4' },
+      6: { label: '6×6 Swift', sub: '2×3 boxes · 1 – 6' },
+      9: { label: '9×9 Standard', sub: '3×3 boxes · 1 – 9' },
+      12: { label: '12×12 Grand', sub: '3×4 boxes · 1–9, A–C' },
+      16: { label: '16×16 Master', sub: '4×4 boxes · 1–9, A–G' },
+    },
+    difficulties: {
+      easy: { name: 'Easy', tagline: 'Relaxed logic · Generous clues', pointsBadge: '1× Points' },
+      medium: { name: 'Medium', tagline: 'Balanced challenge · 2× Score', pointsBadge: '2× Points' },
+      hard: { name: 'Hard', tagline: 'Deep deduction · 3× Score', pointsBadge: '3× Points' },
+    },
+  },
+  zh: {
+    appTitle: '数独逻辑竞技场',
+    appSubtitle: '选择一种数独玩法，或立即开始挑战',
+    leaderboard: '排行榜',
+    toggleSound: '切换音效',
+    featuredMode: '精选模式',
+    featuredDesc: '经典 9×9 · 简单',
+    startGame: '开始游戏',
+    selectVariantHeading: '1. 选择数独玩法',
+    bestPrefix: '最高分：',
+    variantsBack: '玩法列表',
+    gridSizeBack: '盘面尺寸',
+    back: '返回',
+    step2of3: '第 2 / 3 步',
+    step3of3: '第 3 / 3 步',
+    step2of2: '第 2 / 2 步',
+    selectGridSize: '选择盘面尺寸',
+    selectGridSizeDesc: '经典数独 · 更大的盘面将获得更高的积分倍率',
+    selectDifficulty: '选择难度',
+    best: '最高分',
+    score: '得分',
+    mistakes: '失误',
+    undo: '撤销',
+    erase: '擦除',
+    notes: '笔记',
+    notesOn: '开',
+    notesOff: '关',
+    hint: '提示',
+    pausedOverlay: '已暂停',
+    localArena: '本地排行',
+    lbSubtitle: '本机最高分记录 · 按玩法与难度筛选',
+    allModes: '全部玩法',
+    allDifficulties: '全部难度',
+    lbEmpty: '该筛选条件下暂无记录，完成一局即可登上榜首！',
+    gamePaused: '游戏暂停',
+    resume: '继续游戏',
+    restartPuzzle: '重新开始',
+    changeMode: '切换玩法',
+    settings: '设置',
+    languageLabel: '界面语言',
+    bgMusic: '背景音乐',
+    sfx: '音效反馈',
+    autoClearNotes: '自动清除笔记',
+    highlightSame: '高亮相同数字',
+    done: '完成',
+    puzzleSolved: '解谜成功！',
+    mistakeLimit: '失误次数已达上限',
+    basePlacement: '基础与填数得分',
+    timeBonus: '速度奖励',
+    accuracyBonus: '精准奖励',
+    diffMultiplier: '难度倍率',
+    finalScore: '最终得分',
+    progress: '完成进度',
+    scoreSoFar: '当前得分',
+    arcadeNickname: '玩家昵称',
+    nicknamePlaceholder: '玩家 1',
+    save: '保存',
+    saved: '已保存',
+    savedToLb: '已保存至本地排行榜！',
+    secondChance: '再来一次（+1 容错）',
+    newPuzzle: '新的一局',
+    viewLeaderboard: '查看排行榜',
+    mainMenu: '返回主菜单',
+    zoomFit: '适应',
+    samuraiHint: '拖动平移 · 点击 +/- 缩放',
+    cubeFaces: { U: '顶面', L: '左面', F: '正面', R: '右面', B: '背面', D: '底面' },
+    variants: {
+      classic: {
+        name: '经典数独',
+        shortName: '经典',
+        tagline: '4×4 至 16×16 盘面',
+        ruleSummary: '每行、每列、每宫内均包含所有数字且不重复。',
+        legendHtml: '',
+        sizeTag: '9×9',
+      },
+      killer: {
+        name: '杀手数独',
+        shortName: '杀手',
+        tagline: '9×9 虚线笼子求和',
+        ruleSummary: '虚线笼子内数字不能重复，且之和等于左上角提示数。',
+        legendHtml: '<span><strong>杀手数独：</strong>虚线笼内数字不重复，且总和等于角落数字</span>',
+        sizeTag: '9×9',
+      },
+      jigsaw: {
+        name: '锯齿数独',
+        shortName: '锯齿',
+        tagline: '9×9 不规则连通宫',
+        ruleSummary: '取消规则 3×3 宫，改为 9 个不规则连通的 9 格区域。',
+        legendHtml: '<span><strong>锯齿数独：</strong>每个粗框彩色不规则区域均含 1–9</span>',
+        sizeTag: '9×9',
+      },
+      consecutive: {
+        name: '连续数独',
+        shortName: '连续',
+        tagline: '9×9 相邻差 1 标记',
+        ruleSummary: '白条标出所有相差 1 的相邻格；无标记则不能相差 1。',
+        legendHtml: '<span><span class="legend-swatch legend-bar"></span>白条表示相邻两格数字相差 1</span>',
+        sizeTag: '9×9',
+      },
+      nonconsecutive: {
+        name: '不连续数独',
+        shortName: '不连续',
+        tagline: '9×9 禁止相邻差 1',
+        ruleSummary: '任意上下左右相邻的两格数字都禁止相差 1。',
+        legendHtml: '<span><strong>不连续数独：</strong>任意上下左右相邻两格的数字均不能相差 1</span>',
+        sizeTag: '9×9',
+      },
+      window: {
+        name: '窗口数独',
+        shortName: '窗口',
+        tagline: '9×9 + 4 个重叠窗口',
+        ruleSummary: '除标准规则外，盘内 4 个阴影 3×3 窗口也必须包含 1–9。',
+        legendHtml: '<span><span class="legend-swatch legend-window"></span>4 个阴影 3×3 窗口也必须各含 1–9</span>',
+        sizeTag: '9×9',
+      },
+      skyscraper: {
+        name: '摩天楼数独',
+        shortName: '摩天楼',
+        tagline: '6×6 外围可见数提示',
+        ruleSummary: '外围数字表示从该方向望去能看到多少栋更高的“楼房”。',
+        legendHtml: '<span><strong>摩天楼数独：</strong>外围数字代表该方向可见的递增数字个数</span>',
+        sizeTag: '6×6',
+      },
+      arrow: {
+        name: '箭头数独',
+        shortName: '箭头',
+        tagline: '9×9 箭身求和等于圆圈',
+        ruleSummary: '每支箭身经过的格子数字之和，等于圆圈格内的数字。',
+        legendHtml: '<span><strong>箭头数独：</strong>箭身所经格子的数字之和等于圆圈内数字</span>',
+        sizeTag: '9×9',
+      },
+      diagonal: {
+        name: '对角线数独',
+        shortName: '对角线',
+        tagline: '9×9 + 两条主对角线',
+        ruleSummary: '两条 X 形主对角线同样必须包含数字 1–9。',
+        legendHtml: '<span><strong>对角线数独：</strong>两条阴影对角线同样包含 1–9</span>',
+        sizeTag: '9×9',
+      },
+      oddeven: {
+        name: '奇偶数独',
+        shortName: '奇偶',
+        tagline: '9×9 奇偶形状标记',
+        ruleSummary: '圆形格填奇数（1,3,5,7,9），方形格填偶数（2,4,6,8）。',
+        legendHtml: '<span><span class="legend-swatch legend-circle"></span>奇数 (1,3,5,7,9)</span><span><span class="legend-swatch legend-square"></span>偶数 (2,4,6,8)</span>',
+        sizeTag: '9×9',
+      },
+      samurai: {
+        name: '连体数独',
+        shortName: '连体',
+        tagline: '5 个 9×9 十字重叠盘面',
+        ruleSummary: '五个 9×9 盘面在四角共享 3×3 宫，重叠区同时受两盘约束。',
+        legendHtml: '<span><strong>连体数独：</strong>5 盘联动 · 拖动平移，点击 +/- 缩放</span>',
+        sizeTag: '5×9×9',
+      },
+      cubenet: {
+        name: '立体展开数独',
+        shortName: '立体',
+        tagline: '6 面立方体展开图',
+        ruleSummary: '每个 3×3 面含 1–9，行列沿折叠边跨相邻面延伸且不重复。',
+        legendHtml: '<span><strong>立体展开数独：</strong>每面含 1–9 · 同色外边在三维空间折叠相连</span>',
+        sizeTag: '6×3×3',
+      },
+    },
+    sizes: {
+      4: { label: '4×4 迷你', sub: '2×2 宫 · 数字 1 – 4' },
+      6: { label: '6×6 速解', sub: '2×3 宫 · 数字 1 – 6' },
+      9: { label: '9×9 标准', sub: '3×3 宫 · 数字 1 – 9' },
+      12: { label: '12×12 进阶', sub: '3×4 宫 · 1–9, A–C' },
+      16: { label: '16×16 大师', sub: '4×4 宫 · 1–9, A–G' },
+    },
+    difficulties: {
+      easy: { name: '简单', tagline: '轻松推理 · 提示充足', pointsBadge: '1× 积分' },
+      medium: { name: '中等', tagline: '均衡挑战 · 2× 积分', pointsBadge: '2× 积分' },
+      hard: { name: '困难', tagline: '深度演绎 · 3× 积分', pointsBadge: '3× 积分' },
+    },
+  },
+};
+
+export function getBundle(lang: Language): TranslationBundle {
+  return TRANSLATIONS[lang] ?? TRANSLATIONS.en;
+}
+
+export function formatVariantModeTag(
+  lang: Language,
+  variant: VariantId,
+  size: GridSize
+): string {
+  const b = getBundle(lang);
+  const v = b.variants[variant];
+  if (variant === 'classic') {
+    return `${v.shortName} ${size}×${size}`;
+  }
+  return `${v.shortName} ${v.sizeTag}`;
+}

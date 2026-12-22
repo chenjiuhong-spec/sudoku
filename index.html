@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="pillowfort:mobile-ready" content="any">
+  <title>Sudoku Logic Arena</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-root">
+    <!-- LAYER 1: VARIANT SELECTION (TITLE / HOME) -->
+    <section id="screen-title" class="screen screen-menu active" aria-label="Select Sudoku Variant">
+      <div class="menu-shell">
+        <header class="home-header">
+          <div class="brand-row">
+            <div class="brand-mark" aria-hidden="true">
+              <span>9</span>
+            </div>
+            <div class="brand-copy">
+              <h1 id="brand-title" class="brand-title">Sudoku Logic Arena</h1>
+              <p id="brand-sub" class="brand-sub">Choose a puzzle mode or jump right in</p>
+            </div>
+            <div class="header-actions">
+              <button id="btn-home-lang" class="pill-btn lang-pill-btn" type="button" aria-label="Switch Language" title="English / 中文">
+                <span>EN / 中文</span>
+              </button>
+              <button id="btn-home-sound" class="icon-btn" type="button" aria-label="Toggle Sound" title="Sound &amp; Music">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                  <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                </svg>
+              </button>
+              <button id="btn-home-leaderboard" class="pill-btn pill-btn-outline" type="button">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
+                  <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
+                  <path d="M4 22h16"></path>
+                  <path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path>
+                  <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
+                  <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
+                </svg>
+                <span id="btn-home-lb-label">Leaderboard</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="quick-play-banner" class="quick-play-banner">
+            <div class="quick-play-info">
+              <span id="quick-badge" class="quick-badge">FEATURED MODE</span>
+              <span id="quick-desc" class="quick-desc">Classic 9×9 · Easy</span>
+            </div>
+            <button id="btn-quick-play" class="primary-cta" type="button">Start Game</button>
+          </div>
+        </header>
+
+        <div class="section-label-row">
+          <h2 id="variant-heading" class="section-label">1. Select Sudoku Variant</h2>
+          <span class="best-chip" id="home-best-chip">Best: 0</span>
+        </div>
+
+        <div id="variant-grid" class="card-grid variant-grid"></div>
+      </div>
+    </section>
+
+    <!-- LAYER 2: GRID SIZE SELECTION (CLASSIC ONLY) -->
+    <section id="screen-size" class="screen screen-menu" aria-label="Select Grid Size">
+      <div class="menu-shell">
+        <header class="sub-header">
+          <button id="btn-size-back" class="back-btn" type="button" aria-label="Back to Variants">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span id="size-back-label">Variants</span>
+          </button>
+          <span id="size-step-pill" class="step-pill">Step 2 of 3</span>
+        </header>
+
+        <div class="sub-title-block">
+          <h2 id="size-title" class="sub-title">Select Grid Size</h2>
+          <p id="size-desc" class="sub-desc">Classic Sudoku · Larger grids award higher score multipliers</p>
+        </div>
+
+        <div id="size-grid" class="card-grid size-grid"></div>
+      </div>
+    </section>
+
+    <!-- LAYER 3: DIFFICULTY SELECTION -->
+    <section id="screen-difficulty" class="screen screen-menu" aria-label="Select Difficulty">
+      <div class="menu-shell">
+        <header class="sub-header">
+          <button id="btn-diff-back" class="back-btn" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span id="diff-back-label">Grid Size</span>
+          </button>
+          <span class="step-pill" id="diff-step-pill">Step 3 of 3</span>
+        </header>
+
+        <div class="sub-title-block">
+          <div class="selection-summary-pill" id="diff-selection-pill">Classic · 9×9</div>
+          <h2 id="diff-title" class="sub-title">Select Difficulty</h2>
+          <p class="sub-desc" id="diff-rule-summary">Every row, column, and box contains each symbol once.</p>
+        </div>
+
+        <div id="difficulty-grid" class="card-grid diff-grid"></div>
+      </div>
+    </section>
+
+    <!-- GAMEPLAY SCREEN -->
+    <section id="screen-playing" class="screen screen-play" aria-label="Sudoku Board">
+      <header class="play-topbar">
+        <button id="btn-play-back" class="top-icon-btn" type="button" aria-label="Back to Menu" title="Back">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+
+        <div class="play-center-status">
+          <span id="hud-progress" class="hud-progress">0/45</span>
+          <span class="hud-dot">·</span>
+          <span id="hud-timer" class="hud-timer">00:00</span>
+        </div>
+
+        <div class="play-top-actions">
+          <button id="btn-play-lang" class="top-lang-btn" type="button" aria-label="Switch Language" title="English / 中文">中文</button>
+          <button id="btn-play-restart" class="top-icon-btn" type="button" aria-label="Restart Puzzle" title="Restart">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
+          </button>
+          <button id="btn-play-pause" class="top-icon-btn" type="button" aria-label="Pause Game" title="Pause">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9.5"></circle>
+              <line x1="10" y1="8.5" x2="10" y2="15.5"></line>
+              <line x1="14" y1="8.5" x2="14" y2="15.5"></line>
+            </svg>
+          </button>
+          <button id="btn-play-settings" class="top-icon-btn" type="button" aria-label="Settings" title="Settings">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="play-workspace">
+        <div class="board-column">
+          <div class="stats-strip">
+            <div class="stat-col stat-left">
+              <span id="lbl-best" class="stat-label">Best</span>
+              <span class="stat-val stat-best" id="hud-best">0</span>
+            </div>
+            <div class="stat-col">
+              <span class="stat-label" id="hud-variant-label">Classic 9×9</span>
+              <span class="stat-val" id="hud-diff">Easy</span>
+            </div>
+            <div class="stat-col">
+              <span id="lbl-score" class="stat-label">Score</span>
+              <span class="stat-val" id="hud-score">0</span>
+            </div>
+            <div class="stat-col stat-right">
+              <span id="lbl-mistakes" class="stat-label">Mistakes</span>
+              <span class="stat-val" id="hud-mistakes">0/3</span>
+            </div>
+          </div>
+
+          <div class="board-meta-row">
+            <div id="variant-legend" class="variant-legend hidden"></div>
+            <div id="zoom-bar" class="zoom-bar hidden">
+              <button id="btn-zoom-out" class="zoom-btn" type="button" aria-label="Zoom Out">−</button>
+              <span id="zoom-label" class="zoom-label">100%</span>
+              <button id="btn-zoom-in" class="zoom-btn" type="button" aria-label="Zoom In">+</button>
+              <button id="btn-zoom-fit" class="zoom-btn zoom-fit-btn" type="button">Fit</button>
+            </div>
+          </div>
+
+          <div id="board-wrap" class="board-wrap">
+            <canvas id="sudoku-canvas" class="sudoku-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="controls-column">
+          <div class="action-toolbar">
+            <button id="btn-undo" class="tool-btn" type="button">
+              <span class="tool-icon-wrap">
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 14 4 9l5-5"></path>
+                  <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"></path>
+                </svg>
+              </span>
+              <span id="lbl-undo" class="tool-label">Undo</span>
+            </button>
+
+            <button id="btn-erase" class="tool-btn" type="button">
+              <span class="tool-icon-wrap">
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"></path>
+                  <path d="M22 21H7"></path>
+                  <path d="m5 11 9 9"></path>
+                </svg>
+              </span>
+              <span id="lbl-erase" class="tool-label">Erase</span>
+            </button>
+
+            <button id="btn-notes" class="tool-btn" type="button" aria-pressed="false">
+              <span class="tool-icon-wrap">
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9"></path>
+                  <path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+                </svg>
+                <span id="notes-badge" class="tool-pill-badge">OFF</span>
+              </span>
+              <span id="lbl-notes" class="tool-label">Notes</span>
+            </button>
+
+            <button id="btn-hint" class="tool-btn" type="button">
+              <span class="tool-icon-wrap">
+                <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"></path>
+                  <path d="M9 18h6"></path>
+                  <path d="M10 22h4"></path>
+                </svg>
+                <span id="hint-badge" class="tool-count-badge">3</span>
+              </span>
+              <span id="lbl-hint" class="tool-label">Hint</span>
+            </button>
+          </div>
+
+          <div id="numpad" class="numpad"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LEADERBOARD SCREEN -->
+    <section id="screen-leaderboard" class="screen screen-menu" aria-label="Leaderboard">
+      <div class="menu-shell lb-shell">
+        <header class="sub-header">
+          <button id="btn-lb-back" class="back-btn" type="button" aria-label="Back">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="15 18 9 12 15 6"></polyline>
+            </svg>
+            <span id="lb-back-label">Back</span>
+          </button>
+          <span id="lb-arena-pill" class="step-pill">Local Arena</span>
+        </header>
+
+        <div class="sub-title-block compact">
+          <h2 id="lb-title" class="sub-title">Leaderboard</h2>
+          <p id="lb-subtitle" class="sub-desc">Top scores on this device · Filter by mode or difficulty</p>
+        </div>
+
+        <div class="filter-bar">
+          <div id="lb-variant-filters" class="filter-row filter-row-scroll"></div>
+          <div id="lb-diff-filters" class="filter-row"></div>
+        </div>
+
+        <div id="lb-list" class="lb-list"></div>
+      </div>
+    </section>
+
+    <!-- MODALS -->
+    <!-- Pause Modal -->
+    <div id="modal-pause" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Game Paused">
+      <div class="modal-card">
+        <h3 id="pause-title" class="modal-title">Game Paused</h3>
+        <p class="modal-sub" id="pause-summary">Classic 9×9 · Easy</p>
+        <div class="modal-stack">
+          <button id="btn-pause-resume" class="primary-cta full-w" type="button">Resume</button>
+          <button id="btn-pause-restart" class="secondary-cta full-w" type="button">Restart Puzzle</button>
+          <button id="btn-pause-menu" class="ghost-cta full-w" type="button">Change Mode</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Settings Modal -->
+    <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Settings">
+      <div class="modal-card">
+        <div class="modal-header-row">
+          <h3 id="settings-title" class="modal-title">Settings</h3>
+          <button id="btn-settings-close" class="icon-btn" type="button" aria-label="Close Settings">✕</button>
+        </div>
+        <div class="settings-list">
+          <div class="setting-row">
+            <span id="lbl-set-lang">Language</span>
+            <div class="lang-seg">
+              <button id="btn-lang-en" class="lang-seg-btn active" type="button">EN</button>
+              <button id="btn-lang-zh" class="lang-seg-btn" type="button">中文</button>
+            </div>
+          </div>
+          <label class="setting-row">
+            <span id="lbl-set-music">Background Music</span>
+            <input id="toggle-music" type="checkbox" checked>
+          </label>
+          <label class="setting-row">
+            <span id="lbl-set-sfx">Sound Effects</span>
+            <input id="toggle-sfx" type="checkbox" checked>
+          </label>
+          <label class="setting-row">
+            <span id="lbl-set-autoclear">Auto-Clear Notes</span>
+            <input id="toggle-autoclear" type="checkbox" checked>
+          </label>
+          <label class="setting-row">
+            <span id="lbl-set-highlight">Highlight Matching Digits</span>
+            <input id="toggle-highlight" type="checkbox" checked>
+          </label>
+        </div>
+        <button id="btn-settings-done" class="primary-cta full-w" type="button">Done</button>
+      </div>
+    </div>
+
+    <!-- Victory / Game Over Modal -->
+    <div id="modal-result" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Puzzle Result">
+      <div class="modal-card result-card">
+        <div id="result-icon" class="result-icon">★</div>
+        <h3 id="result-title" class="modal-title">Puzzle Solved!</h3>
+        <p id="result-subtitle" class="modal-sub">Classic 9×9 · Medium</p>
+
+        <div id="result-breakdown" class="score-breakdown"></div>
+
+        <div id="nickname-box" class="nickname-box">
+          <label id="lbl-nickname" for="input-nickname" class="nick-label">Arcade Nickname</label>
+          <div class="nick-row">
+            <input id="input-nickname" class="nick-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="PLAYER 1">
+            <button id="btn-save-score" class="primary-cta" type="button">Save</button>
+          </div>
+          <p id="save-score-status" class="save-status hidden">Saved to Leaderboard!</p>
+        </div>
+
+        <div class="modal-stack">
+          <button id="btn-result-continue" class="primary-cta full-w hidden" type="button">Second Chance (+1 Life)</button>
+          <button id="btn-result-again" class="primary-cta full-w" type="button">New Puzzle</button>
+          <button id="btn-result-lb" class="secondary-cta full-w" type="button">View Leaderboard</button>
+          <button id="btn-result-menu" class="ghost-cta full-w" type="button">Main Menu</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="dist/bundle.js"></script>
+</body>
+</html>

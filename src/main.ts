@@ -1,0 +1,1739 @@
+import { SudokuAudio } from './audio';
+import { BoardCanvas } from './boardCanvas';
+import { formatVariantModeTag, getBundle } from './i18n';
+import {
+  DEFAULT_SETTINGS,
+  addLeaderboardEntry,
+  computeCompletionScore,
+  loadBestScore,
+  loadLeaderboard,
+  loadNickname,
+  loadSettings,
+  readCachedLanguage,
+  sanitizeNickname,
+  saveNickname,
+  saveSettings,
+} from './storage';
+import { generatePuzzle } from './sudoku/generator';
+import {
+  CUBE_FACES,
+  SAMURAI_SUBGRIDS,
+  WINDOW_BOXES,
+  getPeers,
+  getWindowIndex,
+  isActiveCell,
+} from './sudoku/rules';
+import {
+  DIFFICULTIES,
+  DifficultyId,
+  GRID_SIZES,
+  GameSettings,
+  GridSize,
+  Language,
+  LeaderboardEntry,
+  MoveRecord,
+  PuzzleData,
+  ScoreBreakdown,
+  ScreenId,
+  VARIANTS,
+  VariantId,
+  digitToSymbol,
+  formatTime,
+  getDifficultyConfig,
+  getVariantConfig,
+} from './types';
+
+function byId<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`Missing element #${id}`);
+  return el as T;
+}
+
+class SudokuApp {
+  private audio = new SudokuAudio();
+  private boardCanvas: BoardCanvas;
+
+  // Persistent state
+  private settings: GameSettings = {
+    ...DEFAULT_SETTINGS,
+    language: readCachedLanguage(),
+  };
+  private leaderboard: LeaderboardEntry[] = [];
+  private bestScore = 0;
+  private nickname = 'PLAYER 1';
+
+  // Navigation state
+  private currentScreen: ScreenId = 'title';
+  private previousScreen: ScreenId = 'title';
+  private selectedVariant: VariantId = 'classic';
+  private selectedSize: GridSize = 9;
+  private selectedDifficulty: DifficultyId = 'easy';
+
+  // Leaderboard filters
+  private lbFilterVariant: VariantId | 'all' = 'all';
+  private lbFilterDiff: DifficultyId | 'all' = 'all';
+
+  // Active puzzle state
+  private puzzle: PuzzleData | null = null;
+  private values: number[][] = [];
+  private notes: Set<number>[][] = [];
+  private wrongMask: boolean[][] = [];
+  private history: MoveRecord[] = [];
+  private selectedRow = 0;
+  private selectedCol = 0;
+  private notesMode = false;
+  private hintsLeft = 3;
+  private hintsUsed = 0;
+  private mistakes = 0;
+  private maxMistakes = 3;
+  private liveScore = 0;
+  private finalBreakdown: ScoreBreakdown | null = null;
+  private scoreSavedForRun = false;
+  private elapsedSeconds = 0;
+  private filledCount = 0;
+  private paused = false;
+  private won = false;
+  private gameOver = false;
+  private completedUnits = new Set<string>();
+
+  // Loop & DOM refs
+  private lastTs = 0;
+  private rafId = 0;
+  private gamepadCooldown = 0;
+
+  private screens: Record<ScreenId, HTMLElement>;
+  private modalPause: HTMLElement;
+  private modalSettings: HTMLElement;
+  private modalResult: HTMLElement;
+  private boardWrap: HTMLElement;
+
+  constructor() {
+    this.screens = {
+      title: byId('screen-title'),
+      size: byId('screen-size'),
+      difficulty: byId('screen-difficulty'),
+      playing: byId('screen-playing'),
+      gameover: byId('screen-playing'),
+      leaderboard: byId('screen-leaderboard'),
+    };
+    this.modalPause = byId('modal-pause');
+    this.modalSettings = byId('modal-settings');
+    this.modalResult = byId('modal-result');
+    this.boardWrap = byId('board-wrap');
+
+    const canvas = byId<HTMLCanvasElement>('sudoku-canvas');
+    this.boardCanvas = new BoardCanvas(
+      canvas,
+      (r, c) => this.selectCell(r, c),
+      (z) => this.syncZoomLabel(z)
+    );
+
+    this.applyLanguage();
+    this.bindEvents();
+    this.registerWindowHandle();
+
+    void this.hydrate();
+    this.startLoop();
+  }
+
+  private async hydrate(): Promise<void> {
+    const [settings, lb, best, nick] = await Promise.all([
+      loadSettings(),
+      loadLeaderboard(),
+      loadBestScore(),
+      loadNickname(),
+    ]);
+    this.settings = settings;
+    this.leaderboard = lb;
+    this.bestScore = best;
+    this.nickname = nick;
+
+    this.audio.applySettings(this.settings);
+    this.applyLanguage();
+    this.syncSettingsUI();
+    this.syncHomeBest();
+    this.renderLeaderboard();
+  }
+
+  public setLanguage(lang: Language): void {
+    if (this.settings.language === lang) return;
+    this.settings.language = lang;
+    void saveSettings(this.settings);
+    this.applyLanguage();
+    this.syncSettingsUI();
+    this.syncWindowState();
+  }
+
+  private toggleLanguage(): void {
+    this.unlockAudio();
+    this.audio.play('btn');
+    this.setLanguage(this.settings.language === 'en' ? 'zh' : 'en');
+  }
+
+  private applyLanguage(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.title = b.appTitle;
+
+    // Home header & banner
+    byId('brand-title').textContent = b.appTitle;
+    byId('brand-sub').textContent = b.appSubtitle;
+    byId('btn-home-lb-label').textContent = b.leaderboard;
+    byId('btn-home-sound').title = b.toggleSound;
+    byId('btn-home-lang').textContent = lang === 'en' ? '中文' : 'EN';
+    byId('btn-play-lang').textContent = lang === 'en' ? '中文' : 'EN';
+    byId('quick-badge').textContent = b.featuredMode;
+    byId('quick-desc').textContent = b.featuredDesc;
+    byId('btn-quick-play').textContent = b.startGame;
+    byId('variant-heading').textContent = b.selectVariantHeading;
+    this.syncHomeBest();
+
+    // Size & Difficulty screens
+    byId('size-back-label').textContent = b.variantsBack;
+    byId('size-step-pill').textContent = b.step2of3;
+    byId('size-title').textContent = b.selectGridSize;
+    byId('size-desc').textContent = b.selectGridSizeDesc;
+    byId('diff-title').textContent = b.selectDifficulty;
+
+    // Gameplay HUD & Toolbar
+    byId('lbl-best').textContent = b.best;
+    byId('lbl-score').textContent = b.score;
+    byId('lbl-mistakes').textContent = b.mistakes;
+    byId('lbl-undo').textContent = b.undo;
+    byId('lbl-erase').textContent = b.erase;
+    byId('lbl-notes').textContent = b.notes;
+    byId('lbl-hint').textContent = b.hint;
+    byId('btn-zoom-fit').textContent = b.zoomFit;
+    this.syncNotesButton();
+
+    // Leaderboard screen
+    byId('lb-back-label').textContent = b.back;
+    byId('lb-arena-pill').textContent = b.localArena;
+    byId('lb-title').textContent = b.leaderboard;
+    byId('lb-subtitle').textContent = b.lbSubtitle;
+
+    // Pause modal
+    byId('pause-title').textContent = b.gamePaused;
+    byId('btn-pause-resume').textContent = b.resume;
+    byId('btn-pause-restart').textContent = b.restartPuzzle;
+    byId('btn-pause-menu').textContent = b.changeMode;
+
+    // Settings modal
+    byId('settings-title').textContent = b.settings;
+    byId('lbl-set-lang').textContent = b.languageLabel;
+    byId('lbl-set-music').textContent = b.bgMusic;
+    byId('lbl-set-sfx').textContent = b.sfx;
+    byId('lbl-set-autoclear').textContent = b.autoClearNotes;
+    byId('lbl-set-highlight').textContent = b.highlightSame;
+    byId('btn-settings-done').textContent = b.done;
+    byId('btn-lang-en').classList.toggle('active', lang === 'en');
+    byId('btn-lang-zh').classList.toggle('active', lang === 'zh');
+
+    // Result modal static controls
+    byId('lbl-nickname').textContent = b.arcadeNickname;
+    byId<HTMLInputElement>('input-nickname').placeholder = b.nicknamePlaceholder;
+    byId('save-score-status').textContent = b.savedToLb;
+    byId('btn-result-continue').textContent = b.secondChance;
+    byId('btn-result-again').textContent = b.newPuzzle;
+    byId('btn-result-lb').textContent = b.viewLeaderboard;
+    byId('btn-result-menu').textContent = b.mainMenu;
+
+    // Rebuild dynamic menus & views
+    this.buildStaticMenus();
+    this.updateDifficultyHeader();
+    this.renderLeaderboard();
+    if (this.puzzle) {
+      this.syncVariantLegend();
+      this.syncPlayingHUD();
+      if (this.paused) {
+        const dCfg = b.difficulties[this.puzzle.difficulty];
+        byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dCfg.name}`;
+      }
+      if (this.gameOver) {
+        this.showResultModal(this.won);
+      }
+    }
+  }
+
+  private buildStaticMenus(): void {
+    const b = getBundle(this.settings.language);
+
+    // Layer 1: Variant cards
+    const variantGrid = byId('variant-grid');
+    variantGrid.innerHTML = '';
+    for (const v of VARIANTS) {
+      const vt = b.variants[v.id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'select-card';
+      btn.dataset.variant = v.id;
+      btn.innerHTML = `
+        <div class="card-icon-box" aria-hidden="true">${this.getVariantSvg(v.id)}</div>
+        <div class="card-body">
+          <div class="card-title-row">
+            <span class="card-title">${vt.name}</span>
+            <span class="card-badge">${v.scoreMultiplier.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}×</span>
+          </div>
+          <div class="card-sub">${vt.tagline}</div>
+        </div>
+        <svg class="card-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      `;
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.selectedVariant = v.id;
+        if (v.supportsSizes) {
+          this.showScreen('size');
+        } else {
+          this.selectedSize = v.defaultSize;
+          this.updateDifficultyHeader();
+          this.showScreen('difficulty');
+        }
+      });
+      variantGrid.appendChild(btn);
+    }
+
+    // Layer 2: Grid sizes
+    const sizeGrid = byId('size-grid');
+    sizeGrid.innerHTML = '';
+    for (const g of GRID_SIZES) {
+      const st = b.sizes[g.size];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'select-card';
+      btn.dataset.size = String(g.size);
+      btn.innerHTML = `
+        <div class="card-icon-box" aria-hidden="true">
+          <strong style="font-family:'SpaceMono',monospace;font-size:15px;">${g.size}×${g.size}</strong>
+        </div>
+        <div class="card-body">
+          <div class="card-title-row">
+            <span class="card-title">${st.label}</span>
+            <span class="card-badge">${g.scoreMultiplier}×</span>
+          </div>
+          <div class="card-sub">${st.sub}</div>
+        </div>
+      `;
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.selectedSize = g.size;
+        this.updateDifficultyHeader();
+        this.showScreen('difficulty');
+      });
+      sizeGrid.appendChild(btn);
+    }
+
+    // Layer 3: Difficulties
+    const diffGrid = byId('difficulty-grid');
+    diffGrid.innerHTML = '';
+    for (const d of DIFFICULTIES) {
+      const dt = b.difficulties[d.id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'select-card';
+      btn.dataset.difficulty = d.id;
+      btn.innerHTML = `
+        <div class="card-icon-box" aria-hidden="true">
+          <strong style="font-family:'SpaceMono',monospace;font-size:17px;">${d.multiplier}×</strong>
+        </div>
+        <div class="card-body">
+          <div class="card-title-row">
+            <span class="card-title">${dt.name}</span>
+            <span class="card-badge badge-${d.id}">${dt.pointsBadge}</span>
+          </div>
+          <div class="card-sub">${dt.tagline}</div>
+        </div>
+        <svg class="card-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+      `;
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.selectedDifficulty = d.id;
+        this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+      });
+      diffGrid.appendChild(btn);
+    }
+
+    this.buildLeaderboardFilters();
+  }
+
+  private getVariantSvg(id: VariantId): string {
+    switch (id) {
+      case 'classic':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <line x1="10.3" y1="3" x2="10.3" y2="25"/><line x1="17.7" y1="3" x2="17.7" y2="25"/>
+          <line x1="3" y1="10.3" x2="25" y2="10.3"/><line x1="3" y1="17.7" x2="25" y2="17.7"/>
+        </svg>`;
+      case 'killer':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <rect x="6" y="6" width="16" height="9" rx="1.5" stroke-dasharray="3 2"/>
+          <text x="8" y="12.5" font-size="6.5" fill="currentColor" stroke="none" font-family="SpaceMono,monospace" font-weight="700">14</text>
+        </svg>`;
+      case 'jigsaw':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <path d="M3 12 H12 V8 H18 V16 H25" stroke-linejoin="round"/>
+          <path d="M12 12 V20 H18 V25" stroke-linejoin="round"/>
+        </svg>`;
+      case 'consecutive':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <line x1="14" y1="3" x2="14" y2="25" stroke-opacity="0.4"/>
+          <line x1="3" y1="14" x2="25" y2="14" stroke-opacity="0.4"/>
+          <rect x="12" y="6" width="4" height="6" rx="2" fill="#FFFFFF"/>
+          <rect x="16.5" y="12" width="6" height="4" rx="2" fill="#FFFFFF"/>
+        </svg>`;
+      case 'nonconsecutive':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <text x="6.5" y="16.5" font-size="8.5" fill="currentColor" stroke="none" font-family="SpaceMono,monospace" font-weight="700">≠1</text>
+          <line x1="21" y1="7" x2="7" y2="21" stroke-opacity="0.25"/>
+        </svg>`;
+      case 'window':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <rect x="6" y="6" width="6.5" height="6.5" rx="1" fill="rgba(46,88,184,0.22)"/>
+          <rect x="15.5" y="6" width="6.5" height="6.5" rx="1" fill="rgba(46,88,184,0.22)"/>
+          <rect x="6" y="15.5" width="6.5" height="6.5" rx="1" fill="rgba(46,88,184,0.22)"/>
+          <rect x="15.5" y="15.5" width="6.5" height="6.5" rx="1" fill="rgba(46,88,184,0.22)"/>
+        </svg>`;
+      case 'skyscraper':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="4" y="15" width="5" height="9" rx="1" fill="rgba(46,88,184,0.18)"/>
+          <rect x="11.5" y="6" width="5" height="18" rx="1" fill="rgba(46,88,184,0.3)"/>
+          <rect x="19" y="11" width="5" height="13" rx="1" fill="rgba(46,88,184,0.18)"/>
+        </svg>`;
+      case 'arrow':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="8" cy="20" r="4" fill="rgba(14,116,144,0.18)"/>
+          <path d="M11 17 L21 7"/>
+          <polyline points="15 7 21 7 21 13"/>
+        </svg>`;
+      case 'diagonal':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <line x1="4" y1="4" x2="24" y2="24" stroke-dasharray="3 2"/>
+          <line x1="24" y1="4" x2="4" y2="24" stroke-dasharray="3 2"/>
+        </svg>`;
+      case 'oddeven':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8">
+          <rect x="3" y="3" width="22" height="22" rx="2"/>
+          <circle cx="9.5" cy="9.5" r="3.5" fill="rgba(79,70,229,0.2)"/>
+          <rect x="15" y="15" width="7" height="7" rx="1.5" fill="rgba(217,119,6,0.22)"/>
+        </svg>`;
+      case 'samurai':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="3" y="3" width="10" height="10" rx="1"/>
+          <rect x="15" y="3" width="10" height="10" rx="1"/>
+          <rect x="3" y="15" width="10" height="10" rx="1"/>
+          <rect x="15" y="15" width="10" height="10" rx="1"/>
+          <rect x="9" y="9" width="10" height="10" rx="1" fill="rgba(46,88,184,0.16)"/>
+        </svg>`;
+      case 'cubenet':
+        return `<svg viewBox="0 0 28 28" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="8.5" y="4" width="5.5" height="5.5" rx="0.8"/>
+          <rect x="3" y="9.5" width="5.5" height="5.5" rx="0.8"/>
+          <rect x="8.5" y="9.5" width="5.5" height="5.5" rx="0.8" fill="rgba(46,88,184,0.22)"/>
+          <rect x="14" y="9.5" width="5.5" height="5.5" rx="0.8"/>
+          <rect x="19.5" y="9.5" width="5.5" height="5.5" rx="0.8"/>
+          <rect x="8.5" y="15" width="5.5" height="5.5" rx="0.8"/>
+        </svg>`;
+    }
+  }
+
+  private buildLeaderboardFilters(): void {
+    const b = getBundle(this.settings.language);
+    const varRow = byId('lb-variant-filters');
+    const diffRow = byId('lb-diff-filters');
+    varRow.innerHTML = '';
+    diffRow.innerHTML = '';
+
+    const varItems: Array<{ id: VariantId | 'all'; label: string }> = [
+      { id: 'all', label: b.allModes },
+      ...VARIANTS.map((v) => ({ id: v.id, label: b.variants[v.id].shortName })),
+    ];
+    for (const item of varItems) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `filter-chip${item.id === this.lbFilterVariant ? ' active' : ''}`;
+      chip.textContent = item.label;
+      chip.addEventListener('click', () => {
+        this.audio.play('btn');
+        this.lbFilterVariant = item.id;
+        this.buildLeaderboardFilters();
+        this.renderLeaderboard();
+      });
+      varRow.appendChild(chip);
+    }
+
+    const diffItems: Array<{ id: DifficultyId | 'all'; label: string }> = [
+      { id: 'all', label: b.allDifficulties },
+      ...DIFFICULTIES.map((d) => ({ id: d.id, label: b.difficulties[d.id].name })),
+    ];
+    for (const item of diffItems) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `filter-chip${item.id === this.lbFilterDiff ? ' active' : ''}`;
+      chip.textContent = item.label;
+      chip.addEventListener('click', () => {
+        this.audio.play('btn');
+        this.lbFilterDiff = item.id;
+        this.buildLeaderboardFilters();
+        this.renderLeaderboard();
+      });
+      diffRow.appendChild(chip);
+    }
+  }
+
+  private bindEvents(): void {
+    const onFirstGesture = () => {
+      this.unlockAudio();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { once: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true });
+
+    // Language switchers
+    byId('btn-home-lang').addEventListener('click', () => this.toggleLanguage());
+    byId('btn-play-lang').addEventListener('click', () => this.toggleLanguage());
+    byId('btn-lang-en').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.setLanguage('en');
+    });
+    byId('btn-lang-zh').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.setLanguage('zh');
+    });
+
+    // Home / Layer 1 buttons
+    const launchQuickPlay = () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.selectedVariant = 'classic';
+      this.selectedSize = 9;
+      this.selectedDifficulty = 'easy';
+      this.startNewGame('classic', 9, 'easy');
+    };
+    byId('btn-quick-play').addEventListener('click', (e) => {
+      e.stopPropagation();
+      launchQuickPlay();
+    });
+    byId('quick-play-banner').addEventListener('click', launchQuickPlay);
+
+    byId('btn-home-leaderboard').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.openLeaderboard('title');
+    });
+
+    byId('btn-home-sound').addEventListener('click', () => {
+      this.unlockAudio();
+      const anyOn = this.settings.musicEnabled || this.settings.sfxEnabled;
+      this.settings.musicEnabled = !anyOn;
+      this.settings.sfxEnabled = !anyOn;
+      this.audio.applySettings(this.settings);
+      void saveSettings(this.settings);
+      this.syncSettingsUI();
+      if (!anyOn) this.audio.play('btn');
+    });
+
+    // Layer 2 & 3 back buttons
+    byId('btn-size-back').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.showScreen('title');
+    });
+
+    byId('btn-diff-back').addEventListener('click', () => {
+      this.audio.play('btn');
+      if (getVariantConfig(this.selectedVariant).supportsSizes) {
+        this.showScreen('size');
+      } else {
+        this.showScreen('title');
+      }
+    });
+
+    byId('btn-lb-back').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.showScreen(this.previousScreen === 'leaderboard' ? 'title' : this.previousScreen);
+    });
+
+    // Gameplay topbar
+    byId('btn-play-back').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.paused = false;
+      this.showScreen('title');
+    });
+
+    byId('btn-play-restart').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.restartCurrentPuzzle();
+    });
+
+    byId('btn-play-pause').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.togglePause();
+    });
+
+    byId('btn-play-settings').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.openSettings();
+    });
+
+    // Samurai zoom buttons
+    byId('btn-zoom-in').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.boardCanvas.zoomIn();
+    });
+    byId('btn-zoom-out').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.boardCanvas.zoomOut();
+    });
+    byId('btn-zoom-fit').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.boardCanvas.resetView();
+    });
+
+    // Bottom toolbar
+    byId('btn-undo').addEventListener('click', () => this.undoMove());
+    byId('btn-erase').addEventListener('click', () => this.eraseSelected());
+    byId('btn-notes').addEventListener('click', () => this.toggleNotesMode());
+    byId('btn-hint').addEventListener('click', () => this.useHint());
+
+    // Pause modal
+    byId('btn-pause-resume').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.resumeGame();
+    });
+    byId('btn-pause-restart').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.restartCurrentPuzzle();
+    });
+    byId('btn-pause-menu').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.paused = false;
+      this.showScreen('title');
+    });
+
+    // Settings modal
+    const closeSettings = () => {
+      this.audio.play('btn');
+      this.modalSettings.classList.add('hidden');
+      if (this.currentScreen === 'playing' && !this.gameOver) {
+        this.paused = false;
+      }
+    };
+    byId('btn-settings-close').addEventListener('click', closeSettings);
+    byId('btn-settings-done').addEventListener('click', closeSettings);
+
+    byId<HTMLInputElement>('toggle-music').addEventListener('change', (e) => {
+      this.settings.musicEnabled = (e.target as HTMLInputElement).checked;
+      this.audio.applySettings(this.settings);
+      void saveSettings(this.settings);
+      this.syncSettingsUI();
+    });
+    byId<HTMLInputElement>('toggle-sfx').addEventListener('change', (e) => {
+      this.settings.sfxEnabled = (e.target as HTMLInputElement).checked;
+      this.audio.applySettings(this.settings);
+      void saveSettings(this.settings);
+      this.syncSettingsUI();
+      if (this.settings.sfxEnabled) this.audio.play('btn');
+    });
+    byId<HTMLInputElement>('toggle-autoclear').addEventListener('change', (e) => {
+      this.settings.autoClearNotes = (e.target as HTMLInputElement).checked;
+      void saveSettings(this.settings);
+    });
+    byId<HTMLInputElement>('toggle-highlight').addEventListener('change', (e) => {
+      this.settings.highlightSameDigits = (e.target as HTMLInputElement).checked;
+      void saveSettings(this.settings);
+    });
+
+    // Result modal
+    byId('btn-save-score').addEventListener('click', () => void this.handleSaveScore());
+    byId('btn-result-continue').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.maxMistakes += 1;
+      this.gameOver = false;
+      this.paused = false;
+      this.modalResult.classList.add('hidden');
+      this.syncPlayingHUD();
+    });
+    byId('btn-result-again').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+    });
+    byId('btn-result-lb').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.openLeaderboard('title');
+    });
+    byId('btn-result-menu').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.closeAllModals();
+      this.showScreen('title');
+    });
+
+    window.addEventListener('keydown', (ev) => this.handleKeyDown(ev));
+    window.addEventListener('resize', () => this.resizeBoard());
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => this.resizeBoard());
+      ro.observe(this.boardWrap);
+    }
+  }
+
+  private unlockAudio(): void {
+    this.audio.unlockAndLoad();
+  }
+
+  private showScreen(screen: ScreenId): void {
+    this.currentScreen = screen;
+    for (const key of Object.keys(this.screens) as ScreenId[]) {
+      if (key === 'gameover') continue;
+      this.screens[key].classList.toggle('active', key === screen);
+    }
+    if (screen === 'playing') {
+      requestAnimationFrame(() => this.resizeBoard());
+    }
+    this.syncWindowState();
+  }
+
+  private openLeaderboard(returnTo: ScreenId): void {
+    this.previousScreen = returnTo;
+    this.renderLeaderboard();
+    this.showScreen('leaderboard');
+  }
+
+  private updateDifficultyHeader(): void {
+    const b = getBundle(this.settings.language);
+    const vCfg = getVariantConfig(this.selectedVariant);
+    const vt = b.variants[this.selectedVariant];
+    const backLabel = byId('diff-back-label');
+    const stepPill = byId('diff-step-pill');
+    const selPill = byId('diff-selection-pill');
+    const ruleEl = byId('diff-rule-summary');
+
+    if (vCfg.supportsSizes) {
+      backLabel.textContent = b.gridSizeBack;
+      stepPill.textContent = b.step3of3;
+      selPill.textContent = `${vt.shortName} · ${this.selectedSize}×${this.selectedSize}`;
+    } else {
+      backLabel.textContent = b.variantsBack;
+      stepPill.textContent = b.step2of2;
+      selPill.textContent = `${vt.name} · ${vt.sizeTag}`;
+    }
+    ruleEl.textContent = vt.ruleSummary;
+  }
+
+  private startNewGame(
+    variant: VariantId,
+    size: GridSize,
+    difficulty: DifficultyId
+  ): void {
+    const vCfg = getVariantConfig(variant);
+    this.selectedVariant = variant;
+    this.selectedSize = vCfg.supportsSizes ? size : vCfg.defaultSize;
+    this.selectedDifficulty = difficulty;
+
+    this.puzzle = generatePuzzle(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+    this.resetBoardFromPuzzle();
+    this.boardCanvas.resetView();
+    this.closeAllModals();
+    this.showScreen('playing');
+    this.buildNumpad();
+    this.syncVariantLegend();
+    this.syncPlayingHUD();
+    this.resizeBoard();
+  }
+
+  private restartCurrentPuzzle(): void {
+    if (!this.puzzle) return;
+    this.resetBoardFromPuzzle();
+    this.syncPlayingHUD();
+  }
+
+  private resetBoardFromPuzzle(): void {
+    if (!this.puzzle) return;
+    const { rows, cols } = this.puzzle;
+    this.values = this.puzzle.givens.map((row) => row.slice());
+    this.notes = Array.from({ length: rows }, () =>
+      Array.from({ length: cols }, () => new Set<number>())
+    );
+    this.wrongMask = Array.from({ length: rows }, () =>
+      new Array<boolean>(cols).fill(false)
+    );
+    this.history = [];
+    this.notesMode = false;
+    this.hintsLeft = this.puzzle.variant === 'samurai' ? 5 : 3;
+    this.hintsUsed = 0;
+    this.mistakes = 0;
+    this.maxMistakes = this.puzzle.variant === 'samurai' ? 5 : 3;
+    this.liveScore = 0;
+    this.finalBreakdown = null;
+    this.scoreSavedForRun = false;
+    this.elapsedSeconds = 0;
+    this.filledCount = 0;
+    this.paused = false;
+    this.won = false;
+    this.gameOver = false;
+    this.completedUnits.clear();
+    this.boardCanvas.clearAnimations();
+
+    // Select first empty active cell
+    this.selectedRow = 0;
+    this.selectedCol = 0;
+    outer: for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (isActiveCell(this.puzzle, r, c) && this.puzzle.givens[r][c] === 0) {
+          this.selectedRow = r;
+          this.selectedCol = c;
+          break outer;
+        }
+      }
+    }
+    this.syncNotesButton();
+  }
+
+  private buildNumpad(): void {
+    if (!this.puzzle) return;
+    const maxDigit = this.puzzle.maxDigit;
+    const pad = byId('numpad');
+    pad.innerHTML = '';
+    pad.className = 'numpad';
+    if (maxDigit === 4) pad.classList.add('cols-4');
+    else if (maxDigit === 6) pad.classList.add('cols-6');
+    else if (maxDigit === 9) pad.classList.add('cols-9');
+    else if (maxDigit === 12) pad.classList.add('cols-6-2row');
+    else pad.classList.add('cols-8-2row');
+
+    for (let d = 1; d <= maxDigit; d++) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'num-btn';
+      btn.dataset.digit = String(d);
+      btn.innerHTML = `<span>${digitToSymbol(d)}</span><span class="num-rem" id="num-rem-${d}"></span>`;
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.enterDigit(d);
+      });
+      pad.appendChild(btn);
+    }
+    this.updateNumpadCounts();
+  }
+
+  private updateNumpadCounts(): void {
+    if (!this.puzzle) return;
+    const { rows, cols, maxDigit } = this.puzzle;
+    const totalNeeded = new Int32Array(maxDigit + 1);
+    const placed = new Int32Array(maxDigit + 1);
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (!isActiveCell(this.puzzle, r, c)) continue;
+        const sol = this.puzzle.solution[r][c];
+        if (sol >= 1 && sol <= maxDigit) totalNeeded[sol]++;
+        const v = this.values[r][c];
+        if (v >= 1 && v <= maxDigit && !this.wrongMask[r][c]) {
+          placed[v]++;
+        }
+      }
+    }
+
+    const pad = byId('numpad');
+    for (let d = 1; d <= maxDigit; d++) {
+      const rem = Math.max(0, totalNeeded[d] - placed[d]);
+      const btn = pad.querySelector<HTMLButtonElement>(`[data-digit="${d}"]`);
+      if (!btn) continue;
+      btn.classList.toggle('completed', rem === 0);
+      const remEl = btn.querySelector<HTMLElement>('.num-rem');
+      if (remEl) remEl.textContent = rem > 0 ? String(rem) : '';
+    }
+  }
+
+  private syncVariantLegend(): void {
+    const el = byId('variant-legend');
+    const zoomBar = byId('zoom-bar');
+    if (!this.puzzle) {
+      el.classList.add('hidden');
+      zoomBar.classList.add('hidden');
+      return;
+    }
+
+    const isSamurai = this.puzzle.variant === 'samurai';
+    zoomBar.classList.toggle('hidden', !isSamurai);
+    this.syncZoomLabel(this.boardCanvas.getZoom());
+
+    const legendHtml = getBundle(this.settings.language).variants[this.puzzle.variant].legendHtml;
+    if (!legendHtml) {
+      el.classList.add('hidden');
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = legendHtml;
+  }
+
+  private syncZoomLabel(z: number): void {
+    const label = document.getElementById('zoom-label');
+    if (label) label.textContent = `${Math.round(z * 100)}%`;
+  }
+
+  public selectCell(row: number, col: number): void {
+    if (!this.puzzle || this.paused || this.gameOver) return;
+    if (!isActiveCell(this.puzzle, row, col)) return;
+    this.selectedRow = row;
+    this.selectedCol = col;
+    this.audio.play('tap');
+    this.syncWindowState();
+  }
+
+  public enterDigit(digit: number): void {
+    if (!this.puzzle || this.paused || this.gameOver) return;
+    if (digit < 1 || digit > this.puzzle.maxDigit) return;
+    const r = this.selectedRow;
+    const c = this.selectedCol;
+    if (!isActiveCell(this.puzzle, r, c)) return;
+
+    if (this.puzzle.givens[r][c] > 0) return;
+    if (this.values[r][c] === this.puzzle.solution[r][c] && !this.wrongMask[r][c]) {
+      return;
+    }
+
+    const prevValue = this.values[r][c];
+    const prevNotes = Array.from(this.notes[r][c]);
+
+    if (this.notesMode) {
+      if (prevValue > 0) {
+        this.values[r][c] = 0;
+        this.wrongMask[r][c] = false;
+      }
+      if (this.notes[r][c].has(digit)) {
+        this.notes[r][c].delete(digit);
+      } else {
+        this.notes[r][c].add(digit);
+      }
+      this.history.push({
+        row: r,
+        col: c,
+        prevValue,
+        prevNotes,
+        newValue: 0,
+        newNotes: Array.from(this.notes[r][c]),
+        wasCorrect: false,
+        clearedPeerNotes: [],
+      });
+      this.audio.play('note');
+      this.syncPlayingHUD();
+      return;
+    }
+
+    const isCorrect = this.puzzle.solution[r][c] === digit;
+    this.values[r][c] = digit;
+    this.notes[r][c].clear();
+    this.wrongMask[r][c] = !isCorrect;
+
+    const clearedPeerNotes: Array<{ row: number; col: number; digit: number }> = [];
+
+    if (isCorrect) {
+      this.filledCount = this.countCorrectFilled();
+      const diffMult = getDifficultyConfig(this.puzzle.difficulty).multiplier;
+      this.liveScore += 20 * diffMult;
+
+      if (this.settings.autoClearNotes) {
+        this.clearPeerNotes(r, c, digit, clearedPeerNotes);
+      }
+
+      this.boardCanvas.triggerPulse(r, c, 'place');
+      this.checkNewlyCompletedUnits(r, c, diffMult);
+      this.audio.play('place');
+      navigator.vibrate?.(12);
+    } else {
+      this.mistakes++;
+      this.boardCanvas.triggerPulse(r, c, 'mistake');
+      this.audio.play('mistake');
+      navigator.vibrate?.([20, 30, 20]);
+    }
+
+    this.history.push({
+      row: r,
+      col: c,
+      prevValue,
+      prevNotes,
+      newValue: digit,
+      newNotes: [],
+      wasCorrect: isCorrect,
+      clearedPeerNotes,
+    });
+
+    this.syncPlayingHUD();
+
+    if (isCorrect && this.filledCount >= this.puzzle.totalBlanks) {
+      this.handleVictory();
+    } else if (!isCorrect && this.mistakes >= this.maxMistakes) {
+      this.handleMistakeLimit();
+    }
+  }
+
+  private clearPeerNotes(
+    r: number,
+    c: number,
+    digit: number,
+    out: Array<{ row: number; col: number; digit: number }>
+  ): void {
+    if (!this.puzzle) return;
+    for (const [pr, pc] of getPeers(this.puzzle, r, c)) {
+      if (this.notes[pr][pc].has(digit)) {
+        this.notes[pr][pc].delete(digit);
+        out.push({ row: pr, col: pc, digit });
+      }
+    }
+  }
+
+  private checkUnitCells(
+    key: string,
+    cells: Array<[number, number]>,
+    bonus: number
+  ): void {
+    if (!this.puzzle || this.completedUnits.has(key)) return;
+    for (const [rr, cc] of cells) {
+      if (this.values[rr][cc] !== this.puzzle.solution[rr][cc]) return;
+    }
+    this.completedUnits.add(key);
+    this.liveScore += bonus;
+    for (const [rr, cc] of cells) {
+      this.boardCanvas.triggerPulse(rr, cc, 'unit');
+    }
+  }
+
+  private checkNewlyCompletedUnits(r: number, c: number, diffMult: number): void {
+    if (!this.puzzle) return;
+    const { variant, size, boxRows, boxCols } = this.puzzle;
+
+    if (variant === 'cubenet') {
+      for (const f of CUBE_FACES) {
+        if (r >= f.r0 && r < f.r0 + 3 && c >= f.c0 && c < f.c0 + 3) {
+          const cells: Array<[number, number]> = [];
+          for (let rr = f.r0; rr < f.r0 + 3; rr++) {
+            for (let cc = f.c0; cc < f.c0 + 3; cc++) cells.push([rr, cc]);
+          }
+          this.checkUnitCells(`face-${f.id}`, cells, 70 * diffMult);
+        }
+      }
+      return;
+    }
+
+    if (variant === 'samurai') {
+      for (const sg of SAMURAI_SUBGRIDS) {
+        if (r >= sg.r0 && r < sg.r0 + 9 && c >= sg.c0 && c < sg.c0 + 9) {
+          const rowCells: Array<[number, number]> = [];
+          const colCells: Array<[number, number]> = [];
+          for (let i = 0; i < 9; i++) {
+            rowCells.push([r, sg.c0 + i]);
+            colCells.push([sg.r0 + i, c]);
+          }
+          this.checkUnitCells(`s${sg.id}-r${r}`, rowCells, 50 * diffMult);
+          this.checkUnitCells(`s${sg.id}-c${c}`, colCells, 50 * diffMult);
+
+          const br0 = sg.r0 + Math.floor((r - sg.r0) / 3) * 3;
+          const bc0 = sg.c0 + Math.floor((c - sg.c0) / 3) * 3;
+          const boxCells: Array<[number, number]> = [];
+          for (let rr = br0; rr < br0 + 3; rr++) {
+            for (let cc = bc0; cc < bc0 + 3; cc++) boxCells.push([rr, cc]);
+          }
+          this.checkUnitCells(`s-box-${br0}-${bc0}`, boxCells, 60 * diffMult);
+        }
+      }
+      return;
+    }
+
+    // Standard rectangular/square variants
+    const rowCells: Array<[number, number]> = [];
+    const colCells: Array<[number, number]> = [];
+    for (let i = 0; i < size; i++) {
+      rowCells.push([r, i]);
+      colCells.push([i, c]);
+    }
+    this.checkUnitCells(`r-${r}`, rowCells, 50 * diffMult);
+    this.checkUnitCells(`c-${c}`, colCells, 50 * diffMult);
+
+    if (variant === 'jigsaw' && this.puzzle.regionMap) {
+      const reg = this.puzzle.regionMap[r][c];
+      const regCells: Array<[number, number]> = [];
+      for (let rr = 0; rr < size; rr++) {
+        for (let cc = 0; cc < size; cc++) {
+          if (this.puzzle.regionMap[rr][cc] === reg) regCells.push([rr, cc]);
+        }
+      }
+      this.checkUnitCells(`reg-${reg}`, regCells, 60 * diffMult);
+    } else {
+      const br = Math.floor(r / boxRows);
+      const bc = Math.floor(c / boxCols);
+      const boxCells: Array<[number, number]> = [];
+      for (let rr = br * boxRows; rr < (br + 1) * boxRows; rr++) {
+        for (let cc = bc * boxCols; cc < (bc + 1) * boxCols; cc++) {
+          boxCells.push([rr, cc]);
+        }
+      }
+      this.checkUnitCells(`b-${br}-${bc}`, boxCells, 60 * diffMult);
+    }
+
+    if (variant === 'window') {
+      const wIdx = getWindowIndex(r, c);
+      if (wIdx !== -1) {
+        const w = WINDOW_BOXES[wIdx];
+        const wCells: Array<[number, number]> = [];
+        for (let rr = w.r0; rr < w.r0 + 3; rr++) {
+          for (let cc = w.c0; cc < w.c0 + 3; cc++) wCells.push([rr, cc]);
+        }
+        this.checkUnitCells(`win-${wIdx}`, wCells, 70 * diffMult);
+      }
+    }
+  }
+
+  private countCorrectFilled(): number {
+    if (!this.puzzle) return 0;
+    let count = 0;
+    for (let r = 0; r < this.puzzle.rows; r++) {
+      for (let c = 0; c < this.puzzle.cols; c++) {
+        if (
+          isActiveCell(this.puzzle, r, c) &&
+          this.puzzle.givens[r][c] === 0 &&
+          this.values[r][c] === this.puzzle.solution[r][c] &&
+          !this.wrongMask[r][c]
+        ) {
+          count++;
+        }
+      }
+    }
+    return count;
+  }
+
+  private undoMove(): void {
+    if (!this.puzzle || this.paused || this.gameOver) return;
+    const last = this.history.pop();
+    if (!last) return;
+
+    this.values[last.row][last.col] = last.prevValue;
+    this.notes[last.row][last.col] = new Set(last.prevNotes);
+    this.wrongMask[last.row][last.col] =
+      last.prevValue > 0 && last.prevValue !== this.puzzle.solution[last.row][last.col];
+
+    for (const item of last.clearedPeerNotes) {
+      this.notes[item.row][item.col].add(item.digit);
+    }
+
+    this.selectedRow = last.row;
+    this.selectedCol = last.col;
+    this.filledCount = this.countCorrectFilled();
+    this.audio.play('erase');
+    this.syncPlayingHUD();
+  }
+
+  private eraseSelected(): void {
+    if (!this.puzzle || this.paused || this.gameOver) return;
+    const r = this.selectedRow;
+    const c = this.selectedCol;
+    if (!isActiveCell(this.puzzle, r, c) || this.puzzle.givens[r][c] > 0) return;
+    const prevValue = this.values[r][c];
+    const prevNotes = Array.from(this.notes[r][c]);
+    if (prevValue === 0 && prevNotes.length === 0) return;
+
+    this.values[r][c] = 0;
+    this.wrongMask[r][c] = false;
+    this.notes[r][c].clear();
+    this.history.push({
+      row: r,
+      col: c,
+      prevValue,
+      prevNotes,
+      newValue: 0,
+      newNotes: [],
+      wasCorrect: false,
+      clearedPeerNotes: [],
+    });
+    this.filledCount = this.countCorrectFilled();
+    this.audio.play('erase');
+    this.syncPlayingHUD();
+  }
+
+  private toggleNotesMode(): void {
+    if (this.paused || this.gameOver) return;
+    this.notesMode = !this.notesMode;
+    this.audio.play('btn');
+    this.syncNotesButton();
+    this.syncWindowState();
+  }
+
+  private syncNotesButton(): void {
+    const b = getBundle(this.settings.language);
+    const btn = byId('btn-notes');
+    const badge = byId('notes-badge');
+    btn.classList.toggle('active', this.notesMode);
+    btn.setAttribute('aria-pressed', String(this.notesMode));
+    badge.textContent = this.notesMode ? b.notesOn : b.notesOff;
+  }
+
+  private useHint(): void {
+    if (!this.puzzle || this.paused || this.gameOver) return;
+    if (this.hintsLeft <= 0) {
+      this.audio.play('mistake');
+      return;
+    }
+
+    let targetR = this.selectedRow;
+    let targetC = this.selectedCol;
+    const isUnsolved = (r: number, c: number) =>
+      isActiveCell(this.puzzle!, r, c) &&
+      this.puzzle!.givens[r][c] === 0 &&
+      (this.values[r][c] !== this.puzzle!.solution[r][c] || this.wrongMask[r][c]);
+
+    if (!isUnsolved(targetR, targetC)) {
+      let found = false;
+      for (let r = 0; r < this.puzzle.rows && !found; r++) {
+        for (let c = 0; c < this.puzzle.cols; c++) {
+          if (isUnsolved(r, c)) {
+            targetR = r;
+            targetC = c;
+            found = true;
+            break;
+          }
+        }
+      }
+      if (!found) return;
+    }
+
+    this.hintsLeft--;
+    this.hintsUsed++;
+    this.selectedRow = targetR;
+    this.selectedCol = targetC;
+    const correctDigit = this.puzzle.solution[targetR][targetC];
+    this.values[targetR][targetC] = correctDigit;
+    this.wrongMask[targetR][targetC] = false;
+    this.notes[targetR][targetC].clear();
+    if (this.settings.autoClearNotes) {
+      this.clearPeerNotes(targetR, targetC, correctDigit, []);
+    }
+
+    this.filledCount = this.countCorrectFilled();
+    this.boardCanvas.triggerPulse(targetR, targetC, 'hint');
+    this.audio.play('hint');
+    this.syncPlayingHUD();
+
+    if (this.filledCount >= this.puzzle.totalBlanks) {
+      this.handleVictory();
+    }
+  }
+
+  private handleVictory(): void {
+    if (!this.puzzle) return;
+    this.won = true;
+    this.gameOver = true;
+    this.paused = false;
+    this.audio.play('complete');
+    this.boardCanvas.triggerVictoryBurst();
+
+    const breakdown = computeCompletionScore({
+      variant: this.puzzle.variant,
+      size: this.puzzle.size,
+      difficulty: this.puzzle.difficulty,
+      elapsedSeconds: this.elapsedSeconds,
+      mistakes: this.mistakes,
+      hintsUsed: this.hintsUsed,
+      liveScore: this.liveScore,
+    });
+    this.finalBreakdown = breakdown;
+    this.liveScore = breakdown.totalScore;
+    if (breakdown.totalScore > this.bestScore) {
+      this.bestScore = breakdown.totalScore;
+      this.syncHomeBest();
+    }
+
+    this.showResultModal(true);
+    this.syncPlayingHUD();
+  }
+
+  private handleMistakeLimit(): void {
+    this.won = false;
+    this.gameOver = true;
+    this.paused = false;
+    this.showResultModal(false);
+    this.syncPlayingHUD();
+  }
+
+  private showResultModal(isWin: boolean): void {
+    if (!this.puzzle) return;
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const dName = b.difficulties[this.puzzle.difficulty].name;
+
+    const icon = byId('result-icon');
+    const title = byId('result-title');
+    const subtitle = byId('result-subtitle');
+    const breakdownEl = byId('result-breakdown');
+    const nickBox = byId('nickname-box');
+    const continueBtn = byId('btn-result-continue');
+    const saveStatus = byId('save-score-status');
+    const nickInput = byId<HTMLInputElement>('input-nickname');
+    const saveBtn = byId<HTMLButtonElement>('btn-save-score');
+
+    subtitle.textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} · ${formatTime(this.elapsedSeconds)}`;
+
+    if (isWin && this.finalBreakdown) {
+      icon.textContent = '★';
+      icon.className = 'result-icon';
+      title.textContent = b.puzzleSolved;
+      const bd = this.finalBreakdown;
+      breakdownEl.innerHTML = `
+        <div class="score-line"><span>${b.basePlacement}</span><strong>+${bd.basePoints.toLocaleString()}</strong></div>
+        <div class="score-line"><span>${b.timeBonus}</span><strong>+${bd.timeBonus.toLocaleString()}</strong></div>
+        <div class="score-line"><span>${b.accuracyBonus}</span><strong>+${bd.accuracyBonus.toLocaleString()}</strong></div>
+        <div class="score-line"><span>${b.diffMultiplier}</span><strong>×${bd.difficultyMultiplier}</strong></div>
+        <div class="score-line total"><span>${b.finalScore}</span><strong>${bd.totalScore.toLocaleString()}</strong></div>
+      `;
+      nickBox.classList.remove('hidden');
+      continueBtn.classList.add('hidden');
+      nickInput.value = this.nickname;
+      saveBtn.disabled = this.scoreSavedForRun;
+      saveBtn.textContent = this.scoreSavedForRun ? b.saved : b.save;
+      saveStatus.classList.toggle('hidden', !this.scoreSavedForRun);
+    } else {
+      icon.textContent = '!';
+      icon.className = 'result-icon loss';
+      title.textContent = b.mistakeLimit;
+      breakdownEl.innerHTML = `
+        <div class="score-line"><span>${b.progress}</span><strong>${this.filledCount}/${this.puzzle.totalBlanks}</strong></div>
+        <div class="score-line"><span>${b.mistakes}</span><strong>${this.mistakes}/${this.maxMistakes}</strong></div>
+        <div class="score-line"><span>${b.scoreSoFar}</span><strong>${this.liveScore.toLocaleString()}</strong></div>
+      `;
+      nickBox.classList.add('hidden');
+      continueBtn.classList.remove('hidden');
+    }
+
+    this.modalResult.classList.remove('hidden');
+    this.syncWindowState();
+  }
+
+  private async handleSaveScore(): Promise<void> {
+    if (!this.puzzle || !this.finalBreakdown || this.scoreSavedForRun) return;
+    const b = getBundle(this.settings.language);
+    const nickInput = byId<HTMLInputElement>('input-nickname');
+    const saveBtn = byId<HTMLButtonElement>('btn-save-score');
+    const saveStatus = byId('save-score-status');
+
+    const cleaned = sanitizeNickname(nickInput.value);
+    this.nickname = cleaned;
+    nickInput.value = cleaned;
+    this.scoreSavedForRun = true;
+    saveBtn.disabled = true;
+    saveBtn.textContent = b.saved;
+    saveStatus.classList.remove('hidden');
+    this.audio.play('place');
+
+    await saveNickname(cleaned);
+    this.leaderboard = await addLeaderboardEntry({
+      nickname: cleaned,
+      variant: this.puzzle.variant,
+      size: this.puzzle.size,
+      difficulty: this.puzzle.difficulty,
+      score: this.finalBreakdown.totalScore,
+      timeSeconds: Math.round(this.elapsedSeconds),
+      mistakes: this.mistakes,
+    });
+    this.bestScore = Math.max(this.bestScore, this.finalBreakdown.totalScore);
+    this.syncHomeBest();
+    this.renderLeaderboard();
+  }
+
+  private renderLeaderboard(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const listEl = byId('lb-list');
+    const filtered = this.leaderboard.filter((entry) => {
+      if (this.lbFilterVariant !== 'all' && entry.variant !== this.lbFilterVariant) {
+        return false;
+      }
+      if (this.lbFilterDiff !== 'all' && entry.difficulty !== this.lbFilterDiff) {
+        return false;
+      }
+      return true;
+    });
+
+    listEl.innerHTML = '';
+    if (filtered.length === 0) {
+      listEl.innerHTML = `<div class="lb-empty">${b.lbEmpty}</div>`;
+      return;
+    }
+
+    filtered.forEach((entry, idx) => {
+      const row = document.createElement('div');
+      row.className = `lb-row${idx === 0 ? ' top-1' : ''}`;
+      const dName = b.difficulties[entry.difficulty]?.name ?? entry.difficulty;
+      const modeTag = formatVariantModeTag(lang, entry.variant, entry.size);
+      row.innerHTML = `
+        <div class="lb-rank">#${idx + 1}</div>
+        <div class="lb-main">
+          <div class="lb-name">${entry.nickname}</div>
+          <div class="lb-tags">${modeTag} · ${dName}</div>
+        </div>
+        <div class="lb-score-col">
+          <div class="lb-score">${entry.score.toLocaleString()}</div>
+          <div class="lb-time">${formatTime(entry.timeSeconds)}</div>
+        </div>
+      `;
+      listEl.appendChild(row);
+    });
+  }
+
+  private togglePause(): void {
+    if (this.gameOver || !this.puzzle) return;
+    if (this.paused) {
+      this.resumeGame();
+    } else {
+      this.pauseGame();
+    }
+  }
+
+  public pauseGame(): void {
+    if (!this.puzzle || this.gameOver) return;
+    this.paused = true;
+    const lang = this.settings.language;
+    const dName = getBundle(lang).difficulties[this.puzzle.difficulty].name;
+    byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName}`;
+    this.modalPause.classList.remove('hidden');
+    this.syncWindowState();
+  }
+
+  public resumeGame(): void {
+    this.paused = false;
+    this.modalPause.classList.add('hidden');
+    this.syncWindowState();
+  }
+
+  private openSettings(): void {
+    if (this.currentScreen === 'playing' && !this.gameOver) {
+      this.paused = true;
+    }
+    this.syncSettingsUI();
+    this.modalSettings.classList.remove('hidden');
+  }
+
+  private closeAllModals(): void {
+    this.modalPause.classList.add('hidden');
+    this.modalSettings.classList.add('hidden');
+    this.modalResult.classList.add('hidden');
+  }
+
+  private syncSettingsUI(): void {
+    byId<HTMLInputElement>('toggle-music').checked = this.settings.musicEnabled;
+    byId<HTMLInputElement>('toggle-sfx').checked = this.settings.sfxEnabled;
+    byId<HTMLInputElement>('toggle-autoclear').checked = this.settings.autoClearNotes;
+    byId<HTMLInputElement>('toggle-highlight').checked = this.settings.highlightSameDigits;
+    byId('btn-lang-en').classList.toggle('active', this.settings.language === 'en');
+    byId('btn-lang-zh').classList.toggle('active', this.settings.language === 'zh');
+    const homeSound = byId('btn-home-sound');
+    homeSound.classList.toggle(
+      'muted',
+      !this.settings.musicEnabled && !this.settings.sfxEnabled
+    );
+  }
+
+  private syncHomeBest(): void {
+    const b = getBundle(this.settings.language);
+    byId('home-best-chip').textContent = `${b.bestPrefix} ${this.bestScore.toLocaleString()}`;
+  }
+
+  private syncPlayingHUD(): void {
+    if (!this.puzzle) return;
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+
+    byId('hud-progress').textContent = `${this.filledCount}/${this.puzzle.totalBlanks}`;
+    byId('hud-timer').textContent = formatTime(this.elapsedSeconds);
+    byId('hud-best').textContent = this.bestScore.toLocaleString();
+    byId('hud-variant-label').textContent = formatVariantModeTag(
+      lang,
+      this.puzzle.variant,
+      this.puzzle.size
+    );
+    byId('hud-diff').textContent = b.difficulties[this.puzzle.difficulty].name;
+    byId('hud-score').textContent = this.liveScore.toLocaleString();
+
+    const mEl = byId('hud-mistakes');
+    mEl.textContent = `${this.mistakes}/${this.maxMistakes}`;
+    mEl.classList.toggle('danger', this.mistakes > 0);
+
+    byId('hint-badge').textContent = String(this.hintsLeft);
+    this.updateNumpadCounts();
+    this.syncWindowState();
+  }
+
+  private moveSelection(dr: number, dc: number): void {
+    if (!this.puzzle) return;
+    let r = this.selectedRow;
+    let c = this.selectedCol;
+    const { rows, cols } = this.puzzle;
+    for (let step = 0; step < Math.max(rows, cols); step++) {
+      r = (r + dr + rows) % rows;
+      c = (c + dc + cols) % cols;
+      if (isActiveCell(this.puzzle, r, c)) {
+        this.selectCell(r, c);
+        return;
+      }
+    }
+  }
+
+  private handleKeyDown(ev: KeyboardEvent): void {
+    if (this.currentScreen !== 'playing' || !this.puzzle) return;
+    if (document.activeElement && document.activeElement.tagName === 'INPUT') {
+      return;
+    }
+
+    if (ev.key === 'Escape' || ev.key === 'p' || ev.key === 'P') {
+      ev.preventDefault();
+      this.togglePause();
+      return;
+    }
+    if (this.paused || this.gameOver) return;
+
+    if (ev.key === 'ArrowUp' || ev.key === 'w' || ev.key === 'W') {
+      ev.preventDefault();
+      this.moveSelection(-1, 0);
+    } else if (ev.key === 'ArrowDown' || ev.key === 's' || ev.key === 'S') {
+      ev.preventDefault();
+      this.moveSelection(1, 0);
+    } else if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') {
+      ev.preventDefault();
+      this.moveSelection(0, -1);
+    } else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') {
+      ev.preventDefault();
+      this.moveSelection(0, 1);
+    } else if (ev.key === 'Backspace' || ev.key === 'Delete' || ev.key === '0') {
+      ev.preventDefault();
+      this.eraseSelected();
+    } else if (ev.key === 'n' || ev.key === 'N') {
+      ev.preventDefault();
+      this.toggleNotesMode();
+    } else if (ev.key === 'z' || ev.key === 'Z') {
+      ev.preventDefault();
+      this.undoMove();
+    } else if (ev.key === 'h' || ev.key === 'H') {
+      ev.preventDefault();
+      this.useHint();
+    } else if (this.puzzle.variant === 'samurai' && (ev.key === '+' || ev.key === '=')) {
+      ev.preventDefault();
+      this.boardCanvas.zoomIn();
+    } else if (this.puzzle.variant === 'samurai' && ev.key === '-') {
+      ev.preventDefault();
+      this.boardCanvas.zoomOut();
+    } else {
+      const upper = ev.key.toUpperCase();
+      if (upper.length === 1) {
+        const idx = '123456789ABCDEFG'.indexOf(upper);
+        if (idx >= 0 && idx < this.puzzle.maxDigit) {
+          ev.preventDefault();
+          this.enterDigit(idx + 1);
+        }
+      }
+    }
+  }
+
+  private pollHardwareGamepad(dt: number): void {
+    if (this.currentScreen !== 'playing' || !this.puzzle || this.paused || this.gameOver) {
+      return;
+    }
+    if (!navigator.getGamepads) return;
+    this.gamepadCooldown = Math.max(0, this.gamepadCooldown - dt);
+    if (this.gamepadCooldown > 0) return;
+
+    const pads = navigator.getGamepads();
+    const gp = pads[0];
+    if (!gp) return;
+
+    const axX = gp.axes[0] ?? 0;
+    const axY = gp.axes[1] ?? 0;
+    const up = gp.buttons[12]?.pressed || axY < -0.5;
+    const down = gp.buttons[13]?.pressed || axY > 0.5;
+    const left = gp.buttons[14]?.pressed || axX < -0.5;
+    const right = gp.buttons[15]?.pressed || axX > 0.5;
+
+    if (up) {
+      this.moveSelection(-1, 0);
+      this.gamepadCooldown = 0.16;
+    } else if (down) {
+      this.moveSelection(1, 0);
+      this.gamepadCooldown = 0.16;
+    } else if (left) {
+      this.moveSelection(0, -1);
+      this.gamepadCooldown = 0.16;
+    } else if (right) {
+      this.moveSelection(0, 1);
+      this.gamepadCooldown = 0.16;
+    }
+  }
+
+  private resizeBoard(): void {
+    if (this.currentScreen !== 'playing') return;
+    const rect = this.boardWrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+
+    if (this.puzzle?.variant === 'cubenet') {
+      // 4:3 rectangular aspect for 9x12 unfolded cube net
+      const maxW = Math.min(rect.width, 580);
+      const maxH = Math.min(rect.height, 480);
+      const ratio = 13 / 10;
+      let w = maxW;
+      let h = Math.floor(w / ratio);
+      if (h > maxH) {
+        h = maxH;
+        w = Math.floor(h * ratio);
+      }
+      if (w >= 180 && h >= 150) {
+        this.boardCanvas.resize(w, h);
+      }
+      return;
+    }
+
+    const target = Math.floor(Math.min(rect.width, rect.height, 560));
+    if (target >= 180) {
+      this.boardCanvas.resize(target, target);
+    }
+  }
+
+  private stepSimulation(dt: number): void {
+    if (this.currentScreen === 'playing' && this.puzzle) {
+      if (!this.paused && !this.gameOver) {
+        const prevSec = Math.floor(this.elapsedSeconds);
+        this.elapsedSeconds += dt;
+        if (Math.floor(this.elapsedSeconds) !== prevSec) {
+          byId('hud-timer').textContent = formatTime(this.elapsedSeconds);
+        }
+      }
+      this.pollHardwareGamepad(dt);
+      this.boardCanvas.update(dt);
+      this.boardCanvas.render({
+        puzzle: this.puzzle,
+        values: this.values,
+        notes: this.notes,
+        wrongMask: this.wrongMask,
+        selectedRow: this.selectedRow,
+        selectedCol: this.selectedCol,
+        highlightSameDigits: this.settings.highlightSameDigits,
+        paused: this.paused,
+        language: this.settings.language,
+      });
+    }
+    this.syncWindowState();
+  }
+
+  private startLoop(): void {
+    const tick = (ts: number) => {
+      if (this.lastTs === 0) this.lastTs = ts;
+      const dt = Math.min(0.1, Math.max(0, (ts - this.lastTs) / 1000));
+      this.lastTs = ts;
+      this.stepSimulation(dt);
+      this.rafId = requestAnimationFrame(tick);
+    };
+    this.rafId = requestAnimationFrame(tick);
+  }
+
+  private solveNextCell(): boolean {
+    if (!this.puzzle || this.paused || this.gameOver) return false;
+    for (let r = 0; r < this.puzzle.rows; r++) {
+      for (let c = 0; c < this.puzzle.cols; c++) {
+        if (
+          isActiveCell(this.puzzle, r, c) &&
+          this.puzzle.givens[r][c] === 0 &&
+          (this.values[r][c] !== this.puzzle.solution[r][c] || this.wrongMask[r][c])
+        ) {
+          this.selectedRow = r;
+          this.selectedCol = c;
+          this.notesMode = false;
+          this.enterDigit(this.puzzle.solution[r][c]);
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  private registerWindowHandle(): void {
+    window.game = {
+      state: {
+        screen: 'title',
+        subScreen: 'title',
+        language: this.settings.language,
+        score: 0,
+        lives: 3,
+        mistakes: 0,
+        maxMistakes: 3,
+        variant: 'classic',
+        size: 9,
+        difficulty: 'easy',
+        elapsedSeconds: 0,
+        filledCount: 0,
+        totalBlanks: 0,
+        hintsLeft: 3,
+        notesMode: false,
+        paused: false,
+        won: false,
+        player: { row: 0, col: 0 },
+      },
+      sim: (seconds: number) => {
+        const steps = Math.max(1, Math.round(seconds * 60));
+        const dt = seconds / steps;
+        for (let i = 0; i < steps; i++) {
+          this.stepSimulation(dt);
+        }
+      },
+      pause: () => this.pauseGame(),
+      resume: () => this.resumeGame(),
+      setLanguage: (lang: Language) => this.setLanguage(lang),
+      startQuickGame: (variant = 'classic', size = 9, difficulty = 'easy') => {
+        this.startNewGame(variant, size, difficulty);
+      },
+      selectCell: (row: number, col: number) => this.selectCell(row, col),
+      enterDigit: (digit: number) => this.enterDigit(digit),
+      solveNextCell: () => this.solveNextCell(),
+    };
+    this.syncWindowState();
+  }
+
+  private syncWindowState(): void {
+    if (!window.game) return;
+    const s = window.game.state;
+    s.screen =
+      this.currentScreen === 'playing'
+        ? this.gameOver
+          ? 'gameover'
+          : 'playing'
+        : 'title';
+    s.subScreen = this.currentScreen;
+    s.language = this.settings.language;
+    s.score = this.liveScore;
+    s.lives = Math.max(0, this.maxMistakes - this.mistakes);
+    s.mistakes = this.mistakes;
+    s.maxMistakes = this.maxMistakes;
+    s.variant = this.selectedVariant;
+    s.size = this.selectedSize;
+    s.difficulty = this.selectedDifficulty;
+    s.elapsedSeconds = Math.round(this.elapsedSeconds * 100) / 100;
+    s.filledCount = this.filledCount;
+    s.totalBlanks = this.puzzle?.totalBlanks ?? 0;
+    s.hintsLeft = this.hintsLeft;
+    s.notesMode = this.notesMode;
+    s.paused = this.paused;
+    s.won = this.won;
+    s.player = { row: this.selectedRow, col: this.selectedCol };
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  void document.fonts?.ready.then(() => {
+    window.dispatchEvent(new Event('resize'));
+  });
+  new SudokuApp();
+});
