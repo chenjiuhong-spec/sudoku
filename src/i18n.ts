@@ -59,6 +59,8 @@ export interface TranslationBundle {
   restartPuzzle: string;
   changeMode: string;
   settings: string;
+  playerNameLabel: string;
+  playerNamePlaceholder: string;
   languageLabel: string;
   bgMusic: string;
   sfx: string;
@@ -131,6 +133,8 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     restartPuzzle: 'Restart Puzzle',
     changeMode: 'Change Mode',
     settings: 'Settings',
+    playerNameLabel: 'Player Name',
+    playerNamePlaceholder: 'PLAYER 1',
     languageLabel: 'Language',
     bgMusic: 'Background Music',
     sfx: 'Sound Effects',
@@ -267,6 +271,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       easy: { name: 'Easy', tagline: 'Relaxed logic · Generous clues', pointsBadge: '1× Points' },
       medium: { name: 'Medium', tagline: 'Balanced challenge · 2× Score', pointsBadge: '2× Points' },
       hard: { name: 'Hard', tagline: 'Deep deduction · 3× Score', pointsBadge: '3× Points' },
+      expert: { name: 'Expert', tagline: 'Extreme deduction · 5× Score', pointsBadge: '5× Points' },
     },
   },
   zh: {
@@ -308,6 +313,8 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     restartPuzzle: '重新开始',
     changeMode: '切换玩法',
     settings: '设置',
+    playerNameLabel: '玩家名称',
+    playerNamePlaceholder: 'PLAYER 1',
     languageLabel: '界面语言',
     bgMusic: '背景音乐',
     sfx: '音效反馈',
@@ -444,12 +451,23 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       easy: { name: '简单', tagline: '轻松推理 · 提示充足', pointsBadge: '1× 积分' },
       medium: { name: '中等', tagline: '均衡挑战 · 2× 积分', pointsBadge: '2× 积分' },
       hard: { name: '困难', tagline: '深度演绎 · 3× 积分', pointsBadge: '3× 积分' },
+      expert: { name: '专家', tagline: '极限推理 · 5× 积分', pointsBadge: '5× 积分' },
     },
   },
 };
 
 export function getBundle(lang: Language): TranslationBundle {
   return TRANSLATIONS[lang] ?? TRANSLATIONS.en;
+}
+
+export function formatStage(lang: Language, stage: number): string {
+  const s = Math.max(1, Math.floor(stage));
+  return lang === 'zh' ? `第 ${s} 关` : `Stage ${s}`;
+}
+
+export function formatStageCompact(lang: Language, stage: number): string {
+  const s = Math.max(1, Math.floor(stage));
+  return lang === 'zh' ? `#${s}` : `#${s}`;
 }
 
 export function formatVariantModeTag(
@@ -463,4 +481,19 @@ export function formatVariantModeTag(
     return `${v.shortName} ${size}×${size}`;
   }
   return `${v.shortName} ${v.sizeTag}`;
+}
+
+export function formatAutoSaved(
+  lang: Language,
+  nickname: string,
+  isNewRecord: boolean
+): string {
+  if (lang === 'zh') {
+    return isNewRecord
+      ? `已自动保存至排行榜 · ${nickname}`
+      : `排行榜已保留更高分记录 · ${nickname}`;
+  }
+  return isNewRecord
+    ? `Auto-saved to Leaderboard as ${nickname}`
+    : `Higher record kept on Leaderboard (${nickname})`;
 }

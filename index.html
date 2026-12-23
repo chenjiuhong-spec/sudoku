@@ -32,6 +32,12 @@
                   <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                 </svg>
               </button>
+              <button id="btn-home-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings">
+                <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"></circle>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+              </button>
               <button id="btn-home-leaderboard" class="pill-btn pill-btn-outline" type="button">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
@@ -285,6 +291,10 @@
           <button id="btn-settings-close" class="icon-btn" type="button" aria-label="Close Settings">✕</button>
         </div>
         <div class="settings-list">
+          <label class="setting-row setting-row-input" for="input-player-name">
+            <span id="lbl-set-player-name">Player Name</span>
+            <input id="input-player-name" class="setting-name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="PLAYER 1">
+          </label>
           <div class="setting-row">
             <span id="lbl-set-lang">Language</span>
             <div class="lang-seg">
@@ -322,13 +332,9 @@
 
         <div id="result-breakdown" class="score-breakdown"></div>
 
-        <div id="nickname-box" class="nickname-box">
-          <label id="lbl-nickname" for="input-nickname" class="nick-label">Arcade Nickname</label>
-          <div class="nick-row">
-            <input id="input-nickname" class="nick-input" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="PLAYER 1">
-            <button id="btn-save-score" class="primary-cta" type="button">Save</button>
-          </div>
-          <p id="save-score-status" class="save-status hidden">Saved to Leaderboard!</p>
+        <div id="autosave-banner" class="autosave-banner hidden" role="status">
+          <span class="autosave-check" aria-hidden="true">✓</span>
+          <span id="autosave-text">Auto-saved to Leaderboard as PLAYER 1</span>
         </div>
 
         <div class="modal-stack">

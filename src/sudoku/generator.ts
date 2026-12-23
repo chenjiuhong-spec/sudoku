@@ -6,7 +6,6 @@ import {
   PuzzleData,
   SkyscraperClues,
   VariantId,
-  getDifficultyConfig,
   getGridSizeConfig,
 } from '../types';
 import {
@@ -601,9 +600,24 @@ function solvePartial9x9(prefilled: number[][]): number[][] | null {
 }
 
 /**
+ * Maps a 1-indexed stage counter to a smooth monotonic progression value in [0, 1).
+ * Early stages step noticeably harder each puzzle; higher stages asymptotically approach
+ * the top of the difficulty band without ever crossing into the next difficulty tier.
+ */
+export function computeStageProgress(stage: number): number {
+  const s = Math.max(1, Math.floor(stage));
+  return 1 - Math.exp(-(s - 1) / 5.5);
+}
+
+function lerpBand(start: number, end: number, stage: number): number {
+  const t = computeStageProgress(stage);
+  return start + (end - start) * t;
+}
+
+/**
  * Generates a full 21x21 Samurai Sudoku (5 overlapping 9x9 grids).
  */
-function generateSamuraiPuzzle(difficulty: DifficultyId): PuzzleData {
+function generateSamuraiPuzzle(difficulty: DifficultyId, stage: number): PuzzleData {
   const activeMask = buildSamuraiActiveMask();
   const solution = makeEmptyGrid(21, 21);
 
@@ -640,7 +654,15 @@ function generateSamuraiPuzzle(difficulty: DifficultyId): PuzzleData {
 
   // 3. Carve clues per 9x9 subgrid with fast uniqueness check on each subgrid
   const givens = cloneGrid(solution);
-  const ratio = difficulty === 'easy' ? 0.56 : difficulty === 'medium' ? 0.45 : 0.36;
+  const ratioBands: Record<DifficultyId, [number, number]> = {
+    easy: [0.58, 0.50],
+    medium: [0.47, 0.40],
+    hard: [0.38, 0.32],
+    expert: [0.30, 0.25],
+  };
+  const [startR, endR] = ratioBands[difficulty];
+  const ratio = lerpBand(startR, endR, stage);
+  const subBudget = difficulty === 'expert' ? 1400 : difficulty === 'hard' ? 1000 : 700;
 
   // Carve each subgrid independently (skipping already-carved overlap cells)
   for (const sg of SAMURAI_SUBGRIDS) {
@@ -669,7 +691,7 @@ function generateSamuraiPuzzle(difficulty: DifficultyId): PuzzleData {
         boxRows: 3,
         boxCols: 3,
         limit: 2,
-        nodeBudget: 700,
+        nodeBudget: subBudget,
       });
       if (count === 1) {
         givens[sg.r0 + r][sg.c0 + c] = 0;
@@ -687,6 +709,8 @@ function generateSamuraiPuzzle(difficulty: DifficultyId): PuzzleData {
     }
   }
 
+  const difficultyRating = Math.round(totalBlanks * 2 + computeStageProgress(stage) * 40);
+
   return {
     variant: 'samurai',
     size: 9,
@@ -700,13 +724,15 @@ function generateSamuraiPuzzle(difficulty: DifficultyId): PuzzleData {
     givens,
     activeMask,
     totalBlanks,
+    stage: Math.max(1, Math.floor(stage)),
+    difficultyRating,
   };
 }
 
 /**
  * Generates a valid 6-face x (3x3) unfolded Cube Net Sudoku (9x12 grid, 54 active cells, digits 1..9).
  */
-function generateCubeNetPuzzle(difficulty: DifficultyId): PuzzleData {
+function generateCubeNetPuzzle(difficulty: DifficultyId, stage: number): PuzzleData {
   const activeMask = buildCubeNetActiveMask();
   const solution = makeEmptyGrid(9, 12);
   const cells: Array<[number, number]> = [];
@@ -774,11 +800,16 @@ function generateCubeNetPuzzle(difficulty: DifficultyId): PuzzleData {
   }
 
   // Carve clues with uniqueness verification on the cube peer graph
-  const givens = cloneGrid(solution);
-  const ratio = difficulty === 'easy' ? 0.56 : difficulty === 'medium' ? 0.44 : 0.34;
+  const ratioBands: Record<DifficultyId, [number, number]> = {
+    easy: [0.58, 0.50],
+    medium: [0.46, 0.38],
+    hard: [0.36, 0.30],
+    expert: [0.28, 0.22],
+  };
+  const [startR, endR] = ratioBands[difficulty];
+  const ratio = lerpBand(startR, endR, stage);
   const targetBlanks = Math.round(cells.length * (1 - ratio));
-  const order = shuffle(cells.slice());
-  let blanks = 0;
+  const cubeBudget = difficulty === 'expert' ? 2400 : difficulty === 'hard' ? 1600 : 1200;
 
   function countCubeSolutions(board: number[][], nodeBudget: number): number {
     let sols = 0;
@@ -840,16 +871,32 @@ function generateCubeNetPuzzle(difficulty: DifficultyId): PuzzleData {
     return timedOut ? -1 : sols;
   }
 
-  for (const [r, c] of order) {
-    if (blanks >= targetBlanks) break;
-    const backup = givens[r][c];
-    givens[r][c] = 0;
-    if (countCubeSolutions(cloneGrid(givens), 1200) === 1) {
-      blanks++;
-    } else {
-      givens[r][c] = backup;
+  let bestGivens = cloneGrid(solution);
+  let bestBlanks = 0;
+  const attempts = difficulty === 'expert' ? 4 : difficulty === 'hard' ? 2 : 1;
+
+  for (let a = 0; a < attempts; a++) {
+    const givens = cloneGrid(solution);
+    const order = shuffle(cells.slice());
+    let blanks = 0;
+    for (const [r, c] of order) {
+      if (blanks >= targetBlanks) break;
+      const backup = givens[r][c];
+      givens[r][c] = 0;
+      if (countCubeSolutions(cloneGrid(givens), cubeBudget) === 1) {
+        blanks++;
+      } else {
+        givens[r][c] = backup;
+      }
     }
+    if (blanks > bestBlanks) {
+      bestBlanks = blanks;
+      bestGivens = givens;
+    }
+    if (bestBlanks >= targetBlanks) break;
   }
+
+  const difficultyRating = Math.round(bestBlanks * 4 + computeStageProgress(stage) * 35);
 
   return {
     variant: 'cubenet',
@@ -861,9 +908,11 @@ function generateCubeNetPuzzle(difficulty: DifficultyId): PuzzleData {
     boxCols: 3,
     difficulty,
     solution,
-    givens,
+    givens: bestGivens,
     activeMask,
-    totalBlanks: blanks,
+    totalBlanks: bestBlanks,
+    stage: Math.max(1, Math.floor(stage)),
+    difficultyRating,
   };
 }
 
@@ -1063,7 +1112,299 @@ function countSolutionsBounded(board: number[][], opts: SolverOptions): number {
   return timedOut ? -1 : solutions;
 }
 
-function generateKillerCages(solution: number[][]): KillerCage[] {
+interface DifficultyMetrics {
+  blanks: number;
+  hiddenSingles: number;
+  unsolvedAfterSingles: number;
+  branchNodes: number;
+  rating: number;
+}
+
+/**
+ * Rates how much logical deduction a board requires by running Naked Singles + Hidden Singles
+ * propagation and measuring remaining unsolved cells and MRV branching depth.
+ */
+function rateBoardDifficulty(
+  givens: number[][],
+  opts: Omit<SolverOptions, 'limit' | 'nodeBudget'>
+): DifficultyMetrics {
+  const { size, boxRows, boxCols, diagonal, window: isWindow, nonConsecutive, regionMap, consecutiveH, consecutiveV } = opts;
+  const board = cloneGrid(givens);
+  const fullMask = (1 << size) - 1;
+  const stacksPerRow = size / boxCols;
+  const boxOf = (r: number, c: number) =>
+    regionMap
+      ? regionMap[r][c]
+      : Math.floor(r / boxRows) * stacksPerRow + Math.floor(c / boxCols);
+
+  const rowMask = new Int32Array(size);
+  const colMask = new Int32Array(size);
+  const boxMask = new Int32Array(size);
+  const winMask = isWindow ? new Int32Array(4) : null;
+  let mainDiagMask = 0;
+  let antiDiagMask = 0;
+  let blanks = 0;
+
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      const v = board[r][c];
+      if (v === 0) {
+        blanks++;
+        continue;
+      }
+      const bit = 1 << (v - 1);
+      const b = boxOf(r, c);
+      const w = isWindow ? getWindowIndex(r, c) : -1;
+      rowMask[r] |= bit;
+      colMask[c] |= bit;
+      boxMask[b] |= bit;
+      if (w !== -1 && winMask) winMask[w] |= bit;
+      if (diagonal && r === c) mainDiagMask |= bit;
+      if (diagonal && r + c === size - 1) antiDiagMask |= bit;
+    }
+  }
+
+  const getCandidates = (r: number, c: number): number => {
+    const b = boxOf(r, c);
+    const w = isWindow ? getWindowIndex(r, c) : -1;
+    let used = rowMask[r] | colMask[c] | boxMask[b];
+    if (w !== -1 && winMask) used |= winMask[w];
+    if (diagonal) {
+      if (r === c) used |= mainDiagMask;
+      if (r + c === size - 1) used |= antiDiagMask;
+    }
+    let avail = fullMask & ~used;
+    if (nonConsecutive) {
+      let forbid = 0;
+      const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr;
+        const nc = c + dc;
+        if (nr >= 0 && nr < size && nc >= 0 && nc < size && board[nr][nc]) {
+          const v = board[nr][nc];
+          if (v > 1) forbid |= 1 << (v - 2);
+          if (v < size) forbid |= 1 << v;
+        }
+      }
+      avail &= ~forbid;
+    }
+    if (consecutiveH && consecutiveV) {
+      const checkPair = (nv: number, mustConsec: boolean) => {
+        if (nv === 0) return;
+        let adjBits = 0;
+        if (nv > 1) adjBits |= 1 << (nv - 2);
+        if (nv < size) adjBits |= 1 << nv;
+        avail &= mustConsec ? adjBits : ~adjBits;
+      };
+      if (c > 0) checkPair(board[r][c - 1], consecutiveH[r][c - 1]);
+      if (c < size - 1) checkPair(board[r][c + 1], consecutiveH[r][c]);
+      if (r > 0) checkPair(board[r - 1][c], consecutiveV[r - 1][c]);
+      if (r < size - 1) checkPair(board[r + 1][c], consecutiveV[r][c]);
+    }
+    return avail;
+  };
+
+  const place = (r: number, c: number, bit: number) => {
+    const digit = (Math.clz32(bit) ^ 31) + 1;
+    board[r][c] = digit;
+    rowMask[r] |= bit;
+    colMask[c] |= bit;
+    boxMask[boxOf(r, c)] |= bit;
+    const w = isWindow ? getWindowIndex(r, c) : -1;
+    if (w !== -1 && winMask) winMask[w] |= bit;
+    if (diagonal && r === c) mainDiagMask |= bit;
+    if (diagonal && r + c === size - 1) antiDiagMask |= bit;
+  };
+
+  // Pre-build box/region cell lists for fast hidden single scan
+  const boxCells: Array<Array<[number, number]>> = Array.from({ length: size }, () => []);
+  for (let r = 0; r < size; r++) {
+    for (let c = 0; c < size; c++) {
+      boxCells[boxOf(r, c)].push([r, c]);
+    }
+  }
+
+  let hiddenSingles = 0;
+  let remaining = blanks;
+
+  // Iterative Naked Singles + Hidden Singles solver
+  while (remaining > 0) {
+    let progress = false;
+
+    // 1. Naked singles
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        if (board[r][c] !== 0) continue;
+        const avail = getCandidates(r, c);
+        if (avail !== 0 && (avail & (avail - 1)) === 0) {
+          place(r, c, avail);
+          remaining--;
+          progress = true;
+        }
+      }
+    }
+    if (progress) continue;
+
+    // 2. Hidden singles in rows
+    for (let r = 0; r < size && !progress; r++) {
+      for (let d = 0; d < size; d++) {
+        const bit = 1 << d;
+        if (rowMask[r] & bit) continue;
+        let onlyC = -1;
+        let count = 0;
+        for (let c = 0; c < size; c++) {
+          if (board[r][c] === 0 && (getCandidates(r, c) & bit)) {
+            onlyC = c;
+            if (++count > 1) break;
+          }
+        }
+        if (count === 1 && onlyC !== -1) {
+          place(r, onlyC, bit);
+          remaining--;
+          hiddenSingles++;
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (progress) continue;
+
+    // 3. Hidden singles in columns
+    for (let c = 0; c < size && !progress; c++) {
+      for (let d = 0; d < size; d++) {
+        const bit = 1 << d;
+        if (colMask[c] & bit) continue;
+        let onlyR = -1;
+        let count = 0;
+        for (let r = 0; r < size; r++) {
+          if (board[r][c] === 0 && (getCandidates(r, c) & bit)) {
+            onlyR = r;
+            if (++count > 1) break;
+          }
+        }
+        if (count === 1 && onlyR !== -1) {
+          place(onlyR, c, bit);
+          remaining--;
+          hiddenSingles++;
+          progress = true;
+          break;
+        }
+      }
+    }
+    if (progress) continue;
+
+    // 4. Hidden singles in boxes/regions
+    for (let b = 0; b < size && !progress; b++) {
+      for (let d = 0; d < size; d++) {
+        const bit = 1 << d;
+        if (boxMask[b] & bit) continue;
+        let onlyCell: [number, number] | null = null;
+        let count = 0;
+        for (const [r, c] of boxCells[b]) {
+          if (board[r][c] === 0 && (getCandidates(r, c) & bit)) {
+            onlyCell = [r, c];
+            if (++count > 1) break;
+          }
+        }
+        if (count === 1 && onlyCell) {
+          place(onlyCell[0], onlyCell[1], bit);
+          remaining--;
+          hiddenSingles++;
+          progress = true;
+          break;
+        }
+      }
+    }
+
+    if (!progress) break;
+  }
+
+  // Count MRV branching nodes needed to finish the remaining cells
+  let branchNodes = 0;
+  if (remaining > 0) {
+    let nodes = 0;
+    const maxNodes = 800;
+    function countBranchDfs(): boolean {
+      if (++nodes > maxNodes) return true;
+      let br = -1;
+      let bc = -1;
+      let ba = 0;
+      let best = size + 1;
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (board[r][c] !== 0) continue;
+          const av = getCandidates(r, c);
+          if (av === 0) return false;
+          let cnt = 0;
+          let tmp = av;
+          while (tmp) {
+            tmp &= tmp - 1;
+            cnt++;
+          }
+          if (cnt < best) {
+            best = cnt;
+            br = r;
+            bc = c;
+            ba = av;
+            if (cnt === 1) break;
+          }
+        }
+        if (best === 1) break;
+      }
+      if (br === -1) return true;
+      if (best > 1) branchNodes += best - 1;
+
+      const b = boxOf(br, bc);
+      const w = isWindow ? getWindowIndex(br, bc) : -1;
+      const onMain = diagonal && br === bc;
+      const onAnti = diagonal && br + bc === size - 1;
+
+      let mask = ba;
+      while (mask) {
+        const bit = mask & -mask;
+        mask ^= bit;
+        const digit = (Math.clz32(bit) ^ 31) + 1;
+        board[br][bc] = digit;
+        rowMask[br] |= bit;
+        colMask[bc] |= bit;
+        boxMask[b] |= bit;
+        if (w !== -1 && winMask) winMask[w] |= bit;
+        if (onMain) mainDiagMask |= bit;
+        if (onAnti) antiDiagMask |= bit;
+
+        if (countBranchDfs()) return true;
+
+        board[br][bc] = 0;
+        rowMask[br] &= ~bit;
+        colMask[bc] &= ~bit;
+        boxMask[b] &= ~bit;
+        if (w !== -1 && winMask) winMask[w] &= ~bit;
+        if (onMain) mainDiagMask &= ~bit;
+        if (onAnti) antiDiagMask &= ~bit;
+      }
+      return false;
+    }
+    countBranchDfs();
+  }
+
+  const rating = Math.round(
+    blanks * 2 + hiddenSingles * 3 + remaining * 8 + Math.min(branchNodes, 200) * 2
+  );
+
+  return {
+    blanks,
+    hiddenSingles,
+    unsolvedAfterSingles: remaining,
+    branchNodes,
+    rating,
+  };
+}
+
+function generateKillerCages(
+  solution: number[][],
+  difficulty: DifficultyId,
+  stage: number
+): KillerCage[] {
   const size = solution.length;
   const assigned = Array.from({ length: size }, () => new Int32Array(size).fill(-1));
   const cages: KillerCage[] = [];
@@ -1080,10 +1421,30 @@ function generateKillerCages(solution: number[][]): KillerCage[] {
   }
   shuffle(coords);
 
+  // Higher difficulty & stage favor larger cages (more combinations -> harder deduction)
+  const t = computeStageProgress(stage);
+  const twoCellProb =
+    difficulty === 'easy'
+      ? 0.52 - 0.08 * t
+      : difficulty === 'medium'
+        ? 0.42 - 0.08 * t
+        : difficulty === 'hard'
+          ? 0.30 - 0.08 * t
+          : 0.18 - 0.08 * t;
+  const maxCageLen = difficulty === 'expert' ? 5 : 4;
+
   for (const [sr, sc] of coords) {
     if (assigned[sr][sc] !== -1) continue;
     const cageId = cages.length;
-    const targetLen = Math.random() < 0.45 ? 2 : Math.random() < 0.8 ? 3 : 4;
+    const roll = Math.random();
+    const targetLen =
+      roll < twoCellProb
+        ? 2
+        : roll < twoCellProb + 0.38
+          ? 3
+          : difficulty === 'expert' && Math.random() < 0.35 + 0.25 * t
+            ? 5
+            : 4;
     const cells: Array<[number, number]> = [[sr, sc]];
     const usedVals = new Set<number>([solution[sr][sc]]);
     assigned[sr][sc] = cageId;
@@ -1124,7 +1485,7 @@ function generateKillerCages(solution: number[][]): KillerCage[] {
         if (neighborId !== -1 && neighborId < cages.length) {
           const neighborCage = cages[neighborId];
           if (
-            neighborCage.cells.length < 4 &&
+            neighborCage.cells.length < maxCageLen &&
             !neighborCage.cells.some(([r, c]) => solution[r][c] === val)
           ) {
             neighborCage.cells.push([sr, sc]);
@@ -1164,7 +1525,8 @@ function pickAnchorCell(cells: Array<[number, number]>): [number, number] {
 function generateOddEvenMap(
   solution: number[][],
   givens: number[][],
-  difficulty: DifficultyId
+  difficulty: DifficultyId,
+  stage: number
 ): number[][] {
   const size = solution.length;
   const map = makeEmptyGrid(size);
@@ -1180,8 +1542,15 @@ function generateOddEvenMap(
   shuffle(blanks);
   shuffle(filled);
 
-  const blankTarget = difficulty === 'easy' ? 28 : difficulty === 'medium' ? 24 : 20;
-  const givenTarget = 8;
+  const markerBands: Record<DifficultyId, [number, number]> = {
+    easy: [29, 25],
+    medium: [24, 20],
+    hard: [19, 15],
+    expert: [14, 9],
+  };
+  const [startM, endM] = markerBands[difficulty];
+  const blankTarget = Math.round(lerpBand(startM, endM, stage));
+  const givenTarget = difficulty === 'expert' ? 4 : 8;
 
   for (let i = 0; i < Math.min(blankTarget, blanks.length); i++) {
     const [r, c] = blanks[i];
@@ -1222,7 +1591,8 @@ function countVisibleSkyscrapers(line: number[]): number {
 
 function buildSkyscraperClues(
   solution: number[][],
-  difficulty: DifficultyId
+  difficulty: DifficultyId,
+  stage: number
 ): SkyscraperClues {
   const n = solution.length;
   const top: number[] = [];
@@ -1241,14 +1611,21 @@ function buildSkyscraperClues(
     right.push(countVisibleSkyscrapers(row.slice().reverse()));
   }
 
-  // Mask a few outer clues on Medium/Hard while keeping most visible
-  const hideCount = difficulty === 'easy' ? 0 : difficulty === 'medium' ? 4 : 6;
+  // Mask outer clues progressively per difficulty band
+  const hideBands: Record<DifficultyId, [number, number]> = {
+    easy: [0, 2],
+    medium: [3, 5],
+    hard: [6, 8],
+    expert: [9, 12],
+  };
+  const [startH, endH] = hideBands[difficulty];
+  const hideCount = Math.round(lerpBand(startH, endH, stage));
   const slots: Array<{ arr: number[]; idx: number }> = [];
   for (let i = 0; i < n; i++) {
     slots.push({ arr: top, idx: i }, { arr: bottom, idx: i }, { arr: left, idx: i }, { arr: right, idx: i });
   }
   shuffle(slots);
-  for (let i = 0; i < hideCount; i++) {
+  for (let i = 0; i < Math.min(hideCount, slots.length); i++) {
     slots[i].arr[slots[i].idx] = 0;
   }
 
@@ -1332,6 +1709,115 @@ function generateArrowClues(solution: number[][]): ArrowClue[] {
   return arrows;
 }
 
+/**
+ * Returns strictly non-overlapping [startRatio, endRatio] clue bands for every variant,
+ * grid size, and difficulty tier so Easy < Medium < Hard < Expert always holds.
+ */
+function getClueRatioBand(
+  size: GridSize,
+  variant: VariantId,
+  difficulty: DifficultyId
+): [number, number] {
+  if (size === 4) {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.625, 0.52],
+      medium: [0.49, 0.41],
+      hard: [0.38, 0.31],
+      expert: [0.29, 0.25],
+    };
+    return bands[difficulty];
+  }
+  if (size === 6) {
+    if (variant === 'skyscraper') {
+      const bands: Record<DifficultyId, [number, number]> = {
+        easy: [0.46, 0.38],
+        medium: [0.35, 0.28],
+        hard: [0.26, 0.19],
+        expert: [0.17, 0.11],
+      };
+      return bands[difficulty];
+    }
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.58, 0.50],
+      medium: [0.47, 0.39],
+      hard: [0.36, 0.30],
+      expert: [0.27, 0.22],
+    };
+    return bands[difficulty];
+  }
+  if (size === 12) {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.64, 0.56],
+      medium: [0.54, 0.46],
+      hard: [0.44, 0.38],
+      expert: [0.35, 0.29],
+    };
+    return bands[difficulty];
+  }
+  if (size === 16) {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.68, 0.60],
+      medium: [0.58, 0.51],
+      hard: [0.49, 0.42],
+      expert: [0.40, 0.34],
+    };
+    return bands[difficulty];
+  }
+  if (variant === 'killer') {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.36, 0.28],
+      medium: [0.24, 0.16],
+      hard: [0.14, 0.08],
+      expert: [0.06, 0.0],
+    };
+    return bands[difficulty];
+  }
+  if (variant === 'consecutive') {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.46, 0.38],
+      medium: [0.35, 0.28],
+      hard: [0.26, 0.20],
+      expert: [0.18, 0.12],
+    };
+    return bands[difficulty];
+  }
+  if (variant === 'nonconsecutive' || variant === 'window') {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.48, 0.40],
+      medium: [0.38, 0.31],
+      hard: [0.29, 0.23],
+      expert: [0.21, 0.15],
+    };
+    return bands[difficulty];
+  }
+  if (variant === 'arrow') {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.50, 0.42],
+      medium: [0.40, 0.33],
+      hard: [0.31, 0.25],
+      expert: [0.23, 0.17],
+    };
+    return bands[difficulty];
+  }
+  if (variant === 'oddeven') {
+    const bands: Record<DifficultyId, [number, number]> = {
+      easy: [0.52, 0.44],
+      medium: [0.42, 0.35],
+      hard: [0.33, 0.27],
+      expert: [0.25, 0.19],
+    };
+    return bands[difficulty];
+  }
+  // Classic 9x9, Diagonal 9x9, Jigsaw 9x9
+  const bands: Record<DifficultyId, [number, number]> = {
+    easy: [0.58, 0.48],
+    medium: [0.46, 0.38],
+    hard: [0.36, 0.30],
+    expert: [0.28, 0.22],
+  };
+  return bands[difficulty];
+}
+
 function carveClues(
   solution: number[][],
   size: GridSize,
@@ -1339,93 +1825,36 @@ function carveClues(
   boxCols: number,
   variant: VariantId,
   difficulty: DifficultyId,
+  stage: number,
   extra: {
     regionMap?: number[][];
     consecutiveH?: boolean[][];
     consecutiveV?: boolean[][];
   } = {}
-): number[][] {
-  const givens = cloneGrid(solution);
-  const diffCfg = getDifficultyConfig(difficulty);
+): { givens: number[][]; rating: number } {
   const totalCells = size * size;
-
-  let ratio = diffCfg.clueRatio;
-  if (size === 4) {
-    ratio = difficulty === 'easy' ? 0.56 : difficulty === 'medium' ? 0.44 : 0.375;
-  } else if (size === 6) {
-    if (variant === 'skyscraper') {
-      ratio = difficulty === 'easy' ? 0.44 : difficulty === 'medium' ? 0.33 : 0.25;
-    } else {
-      ratio = difficulty === 'easy' ? 0.55 : difficulty === 'medium' ? 0.44 : 0.36;
-    }
-  } else if (size === 12) {
-    ratio = difficulty === 'easy' ? 0.62 : difficulty === 'medium' ? 0.52 : 0.44;
-  } else if (size === 16) {
-    ratio = difficulty === 'easy' ? 0.66 : difficulty === 'medium' ? 0.57 : 0.49;
-  } else if (variant === 'killer') {
-    ratio = difficulty === 'easy' ? 0.34 : difficulty === 'medium' ? 0.20 : 0.10;
-  } else if (variant === 'consecutive') {
-    ratio = difficulty === 'easy' ? 0.44 : difficulty === 'medium' ? 0.33 : 0.24;
-  } else if (variant === 'nonconsecutive') {
-    ratio = difficulty === 'easy' ? 0.46 : difficulty === 'medium' ? 0.36 : 0.27;
-  } else if (variant === 'window') {
-    ratio = difficulty === 'easy' ? 0.46 : difficulty === 'medium' ? 0.36 : 0.27;
-  } else if (variant === 'arrow') {
-    ratio = difficulty === 'easy' ? 0.48 : difficulty === 'medium' ? 0.38 : 0.29;
-  } else if (variant === 'oddeven') {
-    ratio = difficulty === 'easy' ? 0.50 : difficulty === 'medium' ? 0.39 : 0.31;
-  }
-
-  const targetClues = Math.max(variant === 'killer' ? 6 : size, Math.round(totalCells * ratio));
+  const [startRatio, endRatio] = getClueRatioBand(size, variant, difficulty);
+  const progress = computeStageProgress(stage);
+  const ratio = startRatio + (endRatio - startRatio) * progress;
+  const minClues = variant === 'killer' ? (difficulty === 'expert' ? 0 : 6) : size;
+  const targetClues = Math.max(minClues, Math.round(totalCells * ratio));
   const targetBlanks = totalCells - targetClues;
 
-  const coords: Array<[number, number]> = [];
-  for (let r = 0; r < size; r++) {
-    for (let c = 0; c < size; c++) coords.push([r, c]);
-  }
-  shuffle(coords);
-
-  let blanks = 0;
-
-  if (size <= 9) {
-    const nodeBudget = size === 9 ? 1400 : 800;
-    for (const [r, c] of coords) {
-      if (blanks >= targetBlanks) break;
-      const backup = givens[r][c];
-      givens[r][c] = 0;
-
-      // Killer cages & Skyscraper outer clues provide strong extra constraints
-      if (variant === 'killer') {
-        blanks++;
-        continue;
-      }
-
-      const work = cloneGrid(givens);
-      const count = countSolutionsBounded(work, {
-        size,
-        boxRows,
-        boxCols,
-        diagonal: variant === 'diagonal',
-        window: variant === 'window',
-        nonConsecutive: variant === 'nonconsecutive',
-        regionMap: extra.regionMap,
-        consecutiveH: extra.consecutiveH,
-        consecutiveV: extra.consecutiveV,
-        limit: 2,
-        nodeBudget,
-      });
-      if (count === 1) {
-        blanks++;
-      } else {
-        givens[r][c] = backup;
-      }
+  if (size > 9) {
+    const givens = cloneGrid(solution);
+    const coords: Array<[number, number]> = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) coords.push([r, c]);
     }
-  } else {
+    shuffle(coords);
+
     const rowClues = new Int32Array(size).fill(size);
     const colClues = new Int32Array(size).fill(size);
     const boxClues = new Int32Array(size).fill(size);
     const stacksPerRow = size / boxCols;
-    const minPerUnit = Math.max(3, Math.floor(size * ratio * 0.65));
+    const minFactor = difficulty === 'expert' ? 0.5 : 0.65;
+    const minPerUnit = Math.max(2, Math.floor(size * ratio * minFactor));
+    let blanks = 0;
 
     for (const [r, c] of coords) {
       if (blanks >= targetBlanks) break;
@@ -1443,21 +1872,157 @@ function carveClues(
       boxClues[b]--;
       blanks++;
     }
+    const rating = Math.round(blanks * 2 + progress * 50);
+    return { givens, rating };
   }
 
-  return givens;
+  // Killer cages provide strong sum constraints; carve directly to targetBlanks
+  if (variant === 'killer') {
+    const givens = cloneGrid(solution);
+    const coords: Array<[number, number]> = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) coords.push([r, c]);
+    }
+    shuffle(coords);
+    for (let i = 0; i < Math.min(targetBlanks, coords.length); i++) {
+      const [r, c] = coords[i];
+      givens[r][c] = 0;
+    }
+    const rating = Math.round(targetBlanks * 4 + (difficulty === 'expert' ? 120 : 0) + progress * 45);
+    return { givens, rating };
+  }
+
+  const solverBaseOpts: Omit<SolverOptions, 'limit' | 'nodeBudget'> = {
+    size,
+    boxRows,
+    boxCols,
+    diagonal: variant === 'diagonal',
+    window: variant === 'window',
+    nonConsecutive: variant === 'nonconsecutive',
+    regionMap: extra.regionMap,
+    consecutiveH: extra.consecutiveH,
+    consecutiveV: extra.consecutiveV,
+  };
+
+  const nodeBudget =
+    size === 9
+      ? difficulty === 'expert'
+        ? 4000
+        : difficulty === 'hard'
+          ? 2400
+          : difficulty === 'medium'
+            ? 1600
+            : 1200
+      : difficulty === 'expert'
+        ? 1600
+        : 900;
+
+  // Target logical deduction rating bands (scaled to 9x9, proportionally scaled for 4x4/6x6)
+  const sizeScale = totalCells / 81;
+  const ratingBands: Record<DifficultyId, [number, number]> = {
+    easy: [75 * sizeScale, 118 * sizeScale],
+    medium: [130 * sizeScale, 200 * sizeScale],
+    hard: [215 * sizeScale, 340 * sizeScale],
+    expert: [380 * sizeScale, 680 * sizeScale],
+  };
+  const [minRating, maxRating] = ratingBands[difficulty];
+  const targetRating = minRating + (maxRating - minRating) * progress;
+
+  const maxAttempts =
+    difficulty === 'expert'
+      ? 6
+      : difficulty === 'hard'
+        ? 3
+        : difficulty === 'medium'
+          ? 2
+          : 2;
+  const timeBudgetMs = difficulty === 'expert' ? 90 : difficulty === 'hard' ? 45 : 25;
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+
+  let bestGivens: number[][] | null = null;
+  let bestMetrics: DifficultyMetrics | null = null;
+  let bestScore = -Infinity;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (attempt > 0) {
+      const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
+      if (elapsed > timeBudgetMs) break;
+    }
+
+    const givens = cloneGrid(solution);
+    const coords: Array<[number, number]> = [];
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) coords.push([r, c]);
+    }
+    shuffle(coords);
+
+    let blanks = 0;
+    for (const [r, c] of coords) {
+      if (blanks >= targetBlanks) break;
+      const backup = givens[r][c];
+      givens[r][c] = 0;
+
+      const count = countSolutionsBounded(cloneGrid(givens), {
+        ...solverBaseOpts,
+        limit: 2,
+        nodeBudget,
+      });
+      if (count === 1) {
+        blanks++;
+      } else {
+        givens[r][c] = backup;
+      }
+    }
+
+    const metrics = rateBoardDifficulty(givens, solverBaseOpts);
+
+    // Score candidate quality for the requested difficulty & stage
+    let candidateScore: number;
+    if (difficulty === 'expert') {
+      // Expert: prioritize genuinely hard puzzles (unsolvedAfterSingles > 0) and high deduction rating
+      // matching or exceeding the stage target.
+      const advancedBonus = metrics.unsolvedAfterSingles > 0 ? 500 : 0;
+      const blankScore = metrics.blanks * 12;
+      const ratingFit = -Math.abs(metrics.rating - targetRating) * 0.6 + Math.min(metrics.rating, maxRating * 1.4) * 0.5;
+      candidateScore = advancedBonus + blankScore + ratingFit;
+    } else {
+      // Easy / Medium / Hard: stay tightly inside the level's band and track targetRating for this stage
+      const bandPenalty =
+        metrics.rating < minRating * 0.85
+          ? (minRating * 0.85 - metrics.rating) * 2
+          : metrics.rating > maxRating * 1.15
+            ? (metrics.rating - maxRating * 1.15) * 2.5
+            : 0;
+      const blankDiff = Math.abs(metrics.blanks - targetBlanks) * 10;
+      const ratingDiff = Math.abs(metrics.rating - targetRating);
+      candidateScore = -bandPenalty - blankDiff - ratingDiff;
+    }
+
+    if (candidateScore > bestScore) {
+      bestScore = candidateScore;
+      bestGivens = givens;
+      bestMetrics = metrics;
+    }
+  }
+
+  return {
+    givens: bestGivens ?? cloneGrid(solution),
+    rating: bestMetrics?.rating ?? Math.round(targetRating),
+  };
 }
 
 export function generatePuzzle(
   variant: VariantId,
   requestedSize: GridSize,
-  difficulty: DifficultyId
+  difficulty: DifficultyId,
+  stage = 1
 ): PuzzleData {
+  const safeStage = Math.max(1, Math.floor(stage));
   if (variant === 'samurai') {
-    return generateSamuraiPuzzle(difficulty);
+    return generateSamuraiPuzzle(difficulty, safeStage);
   }
   if (variant === 'cubenet') {
-    return generateCubeNetPuzzle(difficulty);
+    return generateCubeNetPuzzle(difficulty, safeStage);
   }
 
   const size: GridSize =
@@ -1494,13 +2059,14 @@ export function generatePuzzle(
     consecutiveV = markers.consecutiveV;
   }
 
-  const givens = carveClues(
+  const { givens, rating } = carveClues(
     solution,
     size,
     boxRows,
     boxCols,
     variant,
     difficulty,
+    safeStage,
     { regionMap, consecutiveH, consecutiveV }
   );
 
@@ -1523,19 +2089,21 @@ export function generatePuzzle(
     solution,
     givens,
     totalBlanks,
+    stage: safeStage,
+    difficultyRating: rating,
   };
 
   if (variant === 'oddeven') {
-    puzzle.oddEvenMap = generateOddEvenMap(solution, givens, difficulty);
+    puzzle.oddEvenMap = generateOddEvenMap(solution, givens, difficulty, safeStage);
   } else if (variant === 'killer') {
-    puzzle.cages = generateKillerCages(solution);
+    puzzle.cages = generateKillerCages(solution, difficulty, safeStage);
   } else if (variant === 'jigsaw' && regionMap) {
     puzzle.regionMap = regionMap;
   } else if (variant === 'consecutive' && consecutiveH && consecutiveV) {
     puzzle.consecutiveH = consecutiveH;
     puzzle.consecutiveV = consecutiveV;
   } else if (variant === 'skyscraper') {
-    puzzle.skyscrapers = buildSkyscraperClues(solution, difficulty);
+    puzzle.skyscrapers = buildSkyscraperClues(solution, difficulty, safeStage);
   } else if (variant === 'arrow') {
     puzzle.arrows = generateArrowClues(solution);
   }

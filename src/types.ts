@@ -15,7 +15,7 @@ export type VariantId =
   | 'cubenet';
 
 export type GridSize = 4 | 6 | 9 | 12 | 16;
-export type DifficultyId = 'easy' | 'medium' | 'hard';
+export type DifficultyId = 'easy' | 'medium' | 'hard' | 'expert';
 export type ScreenId =
   | 'title'
   | 'size'
@@ -103,6 +103,10 @@ export interface PuzzleData {
   /** For arrow variant */
   arrows?: ArrowClue[];
   totalBlanks: number;
+  /** 1-indexed progressive puzzle stage within this (variant, size, difficulty) */
+  stage: number;
+  /** Estimated logical deduction difficulty rating */
+  difficultyRating: number;
 }
 
 export interface MoveRecord {
@@ -158,6 +162,8 @@ export interface GameHandle {
     variant: VariantId;
     size: GridSize;
     difficulty: DifficultyId;
+    puzzleStage: number;
+    difficultyRating: number;
     elapsedSeconds: number;
     filledCount: number;
     totalBlanks: number;
@@ -165,6 +171,7 @@ export interface GameHandle {
     notesMode: boolean;
     paused: boolean;
     won: boolean;
+    playerName: string;
     player: { row: number; col: number };
   };
   sim(seconds: number): void;
@@ -314,7 +321,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 2,
     symbolsDesc: '1 – 4',
     scoreMultiplier: 0.6,
-    parSeconds: { easy: 45, medium: 75, hard: 110 },
+    parSeconds: { easy: 45, medium: 75, hard: 110, expert: 150 },
   },
   {
     size: 6,
@@ -323,7 +330,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 3,
     symbolsDesc: '1 – 6',
     scoreMultiplier: 0.85,
-    parSeconds: { easy: 120, medium: 180, hard: 260 },
+    parSeconds: { easy: 120, medium: 180, hard: 260, expert: 360 },
   },
   {
     size: 9,
@@ -332,7 +339,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 3,
     symbolsDesc: '1 – 9',
     scoreMultiplier: 1.0,
-    parSeconds: { easy: 300, medium: 480, hard: 720 },
+    parSeconds: { easy: 300, medium: 480, hard: 720, expert: 1020 },
   },
   {
     size: 12,
@@ -341,7 +348,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 4,
     symbolsDesc: '1–9, A–C',
     scoreMultiplier: 1.6,
-    parSeconds: { easy: 600, medium: 900, hard: 1200 },
+    parSeconds: { easy: 600, medium: 900, hard: 1200, expert: 1650 },
   },
   {
     size: 16,
@@ -350,7 +357,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 4,
     symbolsDesc: '1–9, A–G',
     scoreMultiplier: 2.4,
-    parSeconds: { easy: 960, medium: 1400, hard: 1800 },
+    parSeconds: { easy: 960, medium: 1400, hard: 1800, expert: 2400 },
   },
 ];
 
@@ -375,6 +382,13 @@ export const DIFFICULTIES: DifficultyConfig[] = [
     multiplier: 3,
     tagline: 'Deep deduction · 3× Score',
     clueRatio: 0.34,
+  },
+  {
+    id: 'expert',
+    name: 'Expert',
+    multiplier: 5,
+    tagline: 'Extreme deduction · 5× Score',
+    clueRatio: 0.25,
   },
 ];
 

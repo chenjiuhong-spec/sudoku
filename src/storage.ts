@@ -16,7 +16,67 @@ const KEY_SETTINGS = 'sudoku_settings_v1';
 const KEY_LEADERBOARD = 'sudoku_leaderboard_v1';
 const KEY_NICKNAME = 'sudoku_nickname_v1';
 const KEY_BEST_SCORE = 'sudoku_best_score_v1';
+const KEY_PROGRESSION = 'sudoku_progression_v1';
 const LOCAL_LANG_KEY = 'sudoku_lang_v1';
+const LOCAL_PROGRESSION_KEY = 'sudoku_progression_v1';
+
+export type DifficultyProgression = Record<string, number>;
+
+export function makeProgressionKey(
+  variant: VariantId,
+  size: GridSize,
+  difficulty: DifficultyId
+): string {
+  return `${variant}:${size}:${difficulty}`;
+}
+
+export function readCachedProgression(): DifficultyProgression {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_PROGRESSION_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const clean: DifficultyProgression = {};
+      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+          clean[k] = Math.floor(v);
+        }
+      }
+      return clean;
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+  return {};
+}
+
+export function writeCachedProgression(prog: DifficultyProgression): void {
+  try {
+    window.localStorage.setItem(LOCAL_PROGRESSION_KEY, JSON.stringify(prog));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export async function loadProgression(): Promise<DifficultyProgression> {
+  const local = readCachedProgression();
+  const remote = await loadState<DifficultyProgression | null>(KEY_PROGRESSION, null);
+  const merged: DifficultyProgression = { ...local };
+  if (remote && typeof remote === 'object' && !Array.isArray(remote)) {
+    for (const [k, v] of Object.entries(remote)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        merged[k] = Math.max(merged[k] ?? 0, Math.floor(v));
+      }
+    }
+  }
+  writeCachedProgression(merged);
+  return merged;
+}
+
+export async function saveProgression(prog: DifficultyProgression): Promise<void> {
+  writeCachedProgression(prog);
+  await saveState(KEY_PROGRESSION, prog);
+}
 
 export function readCachedLanguage(): Language {
   try {
@@ -45,6 +105,18 @@ export const DEFAULT_SETTINGS: GameSettings = {
 };
 
 const SEED_LEADERBOARD: LeaderboardEntry[] = [
+  {
+    id: 'seed-expert',
+    nickname: 'GRANDMASTER',
+    variant: 'classic',
+    size: 9,
+    difficulty: 'expert',
+    score: 11680,
+    timeSeconds: 495,
+    mistakes: 0,
+    createdAt: 1700000011000,
+    isSeed: true,
+  },
   {
     id: 'seed-samurai',
     nickname: 'SHOGUN_5',
@@ -190,22 +262,87 @@ export async function saveSettings(settings: GameSettings): Promise<void> {
   await saveState(KEY_SETTINGS, settings);
 }
 
-export async function loadNickname(): Promise<string> {
-  const raw = await loadState<string>(KEY_NICKNAME, 'PLAYER 1');
-  if (typeof raw !== 'string' || !raw.trim()) return 'PLAYER 1';
-  return sanitizeNickname(raw);
+const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
+
+export function readCachedNickname(): string {
+  try {
+    const val = window.localStorage.getItem(LOCAL_NICKNAME_KEY);
+    if (typeof val === 'string' && val.trim()) {
+      return sanitizeNickname(val);
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+  return 'PLAYER 1';
 }
 
-export async function saveNickname(name: string): Promise<void> {
-  await saveState(KEY_NICKNAME, sanitizeNickname(name));
+export function writeCachedNickname(name: string): void {
+  try {
+    window.localStorage.setItem(LOCAL_NICKNAME_KEY, sanitizeNickname(name));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export async function loadNickname(): Promise<string> {
+  const cached = readCachedNickname();
+  const raw = await loadState<string | null>(KEY_NICKNAME, null);
+  if (typeof raw === 'string' && raw.trim()) {
+    const clean = sanitizeNickname(raw);
+    writeCachedNickname(clean);
+    return clean;
+  }
+  return cached;
+}
+
+export async function saveNickname(name: string): Promise<string> {
+  const clean = sanitizeNickname(name);
+  writeCachedNickname(clean);
+  await saveState(KEY_NICKNAME, clean);
+  return clean;
 }
 
 export function sanitizeNickname(raw: string): string {
   const cleaned = raw
     .replace(/[^\p{L}\p{N} _-]/gu, '')
     .trim()
-    .slice(0, 12);
+    .slice(0, 16);
   return cleaned || 'PLAYER 1';
+}
+
+function makeLeaderboardDedupKey(
+  entry: Pick<LeaderboardEntry, 'nickname' | 'variant' | 'size' | 'difficulty'>
+): string {
+  return `${entry.nickname.trim().toLowerCase()}|${entry.variant}|${entry.size}|${entry.difficulty}`;
+}
+
+function isBetterLeaderboardEntry(
+  candidate: LeaderboardEntry,
+  existing: LeaderboardEntry
+): boolean {
+  if (candidate.score !== existing.score) {
+    return candidate.score > existing.score;
+  }
+  if (candidate.timeSeconds !== existing.timeSeconds) {
+    return candidate.timeSeconds < existing.timeSeconds;
+  }
+  return candidate.createdAt > existing.createdAt;
+}
+
+export function deduplicateLeaderboard(
+  entries: LeaderboardEntry[]
+): LeaderboardEntry[] {
+  const bestByKey = new Map<string, LeaderboardEntry>();
+  for (const entry of entries) {
+    const key = makeLeaderboardDedupKey(entry);
+    const prev = bestByKey.get(key);
+    if (!prev || isBetterLeaderboardEntry(entry, prev)) {
+      bestByKey.set(key, entry);
+    }
+  }
+  return Array.from(bestByKey.values()).sort(
+    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds
+  );
 }
 
 export async function loadLeaderboard(): Promise<LeaderboardEntry[]> {
@@ -213,21 +350,24 @@ export async function loadLeaderboard(): Promise<LeaderboardEntry[]> {
   if (!Array.isArray(raw) || raw.length === 0) {
     return SEED_LEADERBOARD.slice().sort((a, b) => b.score - a.score);
   }
-  return raw
-    .filter(
-      (e) =>
-        e &&
-        typeof e.nickname === 'string' &&
-        Number.isFinite(e.score) &&
-        Number.isFinite(e.timeSeconds)
-    )
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 80);
+  const valid = raw.filter(
+    (e) =>
+      e &&
+      typeof e.nickname === 'string' &&
+      Number.isFinite(e.score) &&
+      Number.isFinite(e.timeSeconds)
+  );
+  return deduplicateLeaderboard(valid).slice(0, 80);
+}
+
+export interface AddLeaderboardResult {
+  entries: LeaderboardEntry[];
+  isNewRecord: boolean;
 }
 
 export async function addLeaderboardEntry(
   entry: Omit<LeaderboardEntry, 'id' | 'createdAt'>
-): Promise<LeaderboardEntry[]> {
+): Promise<AddLeaderboardResult> {
   const list = await loadLeaderboard();
   const fullEntry: LeaderboardEntry = {
     ...entry,
@@ -235,13 +375,28 @@ export async function addLeaderboardEntry(
     id: `run-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     createdAt: Date.now(),
   };
-  list.push(fullEntry);
-  list.sort((a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds);
-  const trimmed = list.slice(0, 80);
+
+  const key = makeLeaderboardDedupKey(fullEntry);
+  const existingIdx = list.findIndex((e) => makeLeaderboardDedupKey(e) === key);
+  let isNewRecord = true;
+
+  if (existingIdx >= 0) {
+    if (isBetterLeaderboardEntry(fullEntry, list[existingIdx])) {
+      list[existingIdx] = fullEntry;
+      isNewRecord = true;
+    } else {
+      isNewRecord = false;
+    }
+  } else {
+    list.push(fullEntry);
+    isNewRecord = true;
+  }
+
+  const trimmed = deduplicateLeaderboard(list).slice(0, 80);
   await saveState(KEY_LEADERBOARD, trimmed);
   const topScore = trimmed.reduce((m, e) => Math.max(m, e.score), 0);
   await saveState(KEY_BEST_SCORE, topScore);
-  return trimmed;
+  return { entries: trimmed, isNewRecord };
 }
 
 export async function loadBestScore(): Promise<number> {
