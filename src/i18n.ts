@@ -50,10 +50,24 @@ export interface TranslationBundle {
   hint: string;
   pausedOverlay: string;
   localArena: string;
+  globalArena: string;
+  lbTabGlobal: string;
+  lbTabLocal: string;
   lbSubtitle: string;
+  lbGlobalSubtitle: string;
   allModes: string;
   allDifficulties: string;
   lbEmpty: string;
+  lbGlobalEmpty: string;
+  lbLoading: string;
+  lbOfflineTitle: string;
+  lbOfflineDesc: string;
+  lbCspTitle: string;
+  lbCspDesc: string;
+  lbRetry: string;
+  lbSwitchLocal: string;
+  lbYouBadge: string;
+  lbGlobalSyncedSuffix: string;
   gamePaused: string;
   resume: string;
   restartPuzzle: string;
@@ -102,7 +116,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     featuredMode: 'FEATURED MODE',
     featuredDesc: 'Classic 9×9 · Easy',
     startGame: 'Start Game',
-    selectVariantHeading: '1. Select Sudoku Variant',
+    selectVariantHeading: 'Select Sudoku Variant',
     bestPrefix: 'Best:',
     variantsBack: 'Variants',
     gridSizeBack: 'Grid Size',
@@ -124,17 +138,31 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     hint: 'Hint',
     pausedOverlay: 'PAUSED',
     localArena: 'Local Arena',
-    lbSubtitle: 'Top scores on this device · Filter by mode or difficulty',
+    globalArena: 'Global Arena',
+    lbTabGlobal: 'Global',
+    lbTabLocal: 'Local',
+    lbSubtitle: 'Accumulated scores per variant · All difficulties combined',
+    lbGlobalSubtitle: 'Top 50 global players per variant · Cumulative score',
     allModes: 'All Modes',
     allDifficulties: 'All Difficulties',
-    lbEmpty: 'No scores recorded for this filter yet. Solve a puzzle to claim #1!',
+    lbEmpty: 'No scores recorded for this variant yet. Solve a puzzle to claim #1!',
+    lbGlobalEmpty: 'No global scores for this variant yet. Solve a puzzle to claim #1!',
+    lbLoading: 'Loading global rankings...',
+    lbOfflineTitle: 'Global leaderboard unavailable',
+    lbOfflineDesc: 'Unable to reach the server right now. Check your connection or view local rankings.',
+    lbCspTitle: 'Blocked by preview security policy (CSP)',
+    lbCspDesc: 'This sandboxed preview blocks outbound requests to external servers. Global rankings will connect automatically when hosted standalone; view local rankings here.',
+    lbRetry: 'Retry',
+    lbSwitchLocal: 'View Local Rankings',
+    lbYouBadge: 'YOU',
+    lbGlobalSyncedSuffix: '· Synced globally',
     gamePaused: 'Game Paused',
     resume: 'Resume',
     restartPuzzle: 'Restart Puzzle',
     changeMode: 'Change Mode',
     settings: 'Settings',
     playerNameLabel: 'Player Name',
-    playerNamePlaceholder: 'PLAYER 1',
+    playerNamePlaceholder: 'Player-XXXX',
     languageLabel: 'Language',
     bgMusic: 'Background Music',
     sfx: 'Sound Effects',
@@ -143,7 +171,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     done: 'Done',
     puzzleSolved: 'Puzzle Solved!',
     mistakeLimit: 'Mistake Limit Reached',
-    basePlacement: 'Base + Placement',
+    basePlacement: 'Base Score',
     timeBonus: 'Time Bonus',
     accuracyBonus: 'Accuracy Bonus',
     diffMultiplier: 'Difficulty Multiplier',
@@ -151,7 +179,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     progress: 'Progress',
     scoreSoFar: 'Score So Far',
     arcadeNickname: 'Arcade Nickname',
-    nicknamePlaceholder: 'PLAYER 1',
+    nicknamePlaceholder: 'Player-XXXX',
     save: 'Save',
     saved: 'Saved',
     savedToLb: 'Saved to Leaderboard!',
@@ -282,7 +310,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     featuredMode: '精选模式',
     featuredDesc: '经典 9×9 · 简单',
     startGame: '开始游戏',
-    selectVariantHeading: '1. 选择数独玩法',
+    selectVariantHeading: '选择数独玩法',
     bestPrefix: '最高分：',
     variantsBack: '玩法列表',
     gridSizeBack: '盘面尺寸',
@@ -304,17 +332,31 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     hint: '提示',
     pausedOverlay: '已暂停',
     localArena: '本地排行',
-    lbSubtitle: '本机最高分记录 · 按玩法与难度筛选',
+    globalArena: '全球竞技场',
+    lbTabGlobal: '全球榜',
+    lbTabLocal: '本地榜',
+    lbSubtitle: '按玩法累计总分 · 同玩法各难度分数自动累加',
+    lbGlobalSubtitle: '各玩法全球前 50 名 · 累计总分排行',
     allModes: '全部玩法',
     allDifficulties: '全部难度',
-    lbEmpty: '该筛选条件下暂无记录，完成一局即可登上榜首！',
+    lbEmpty: '该玩法暂无记录，完成一局即可登上榜首！',
+    lbGlobalEmpty: '该玩法暂无全球记录，完成一局即可登上榜首！',
+    lbLoading: '正在加载全球排行榜...',
+    lbOfflineTitle: '暂时无法连接全球排行榜',
+    lbOfflineDesc: '当前处于离线状态或服务器暂时无法访问，您可以重试或查看本地排行榜。',
+    lbCspTitle: '当前预览环境限制访问外部服务器',
+    lbCspDesc: '平台安全策略（CSP）拦截了向外部排行榜服务器发起的网络请求。独立部署后即可自动连接全球榜，当前可先查看本地榜。',
+    lbRetry: '重试',
+    lbSwitchLocal: '查看本地榜',
+    lbYouBadge: '我',
+    lbGlobalSyncedSuffix: '· 已同步全球榜',
     gamePaused: '游戏暂停',
     resume: '继续游戏',
     restartPuzzle: '重新开始',
     changeMode: '切换玩法',
     settings: '设置',
     playerNameLabel: '玩家名称',
-    playerNamePlaceholder: 'PLAYER 1',
+    playerNamePlaceholder: 'Player-XXXX',
     languageLabel: '界面语言',
     bgMusic: '背景音乐',
     sfx: '音效反馈',
@@ -323,7 +365,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     done: '完成',
     puzzleSolved: '解谜成功！',
     mistakeLimit: '失误次数已达上限',
-    basePlacement: '基础与填数得分',
+    basePlacement: '基础得分',
     timeBonus: '速度奖励',
     accuracyBonus: '精准奖励',
     diffMultiplier: '难度倍率',
@@ -331,7 +373,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     progress: '完成进度',
     scoreSoFar: '当前得分',
     arcadeNickname: '玩家昵称',
-    nicknamePlaceholder: '玩家 1',
+    nicknamePlaceholder: 'Player-XXXX',
     save: '保存',
     saved: '已保存',
     savedToLb: '已保存至本地排行榜！',
@@ -483,17 +525,44 @@ export function formatVariantModeTag(
   return `${v.shortName} ${v.sizeTag}`;
 }
 
+export function formatFeaturedModeDesc(
+  lang: Language,
+  variant: VariantId,
+  size: GridSize,
+  difficulty: DifficultyId
+): string {
+  const b = getBundle(lang);
+  const modeTag = formatVariantModeTag(lang, variant, size);
+  const diffName = b.difficulties[difficulty].name;
+  return `${modeTag} · ${diffName}`;
+}
+
+export function formatGamesCount(lang: Language, count: number): string {
+  const n = Math.max(1, Math.floor(count));
+  if (lang === 'zh') {
+    return `${n} 局`;
+  }
+  return n === 1 ? '1 Game' : `${n} Games`;
+}
+
+export function formatGamesCleared(lang: Language, count: number): string {
+  const n = Math.max(0, Math.floor(count));
+  if (lang === 'zh') {
+    return `已通关 ${n} 局`;
+  }
+  return n === 1 ? '1 Cleared' : `${n} Cleared`;
+}
+
 export function formatAutoSaved(
   lang: Language,
   nickname: string,
-  isNewRecord: boolean
+  variant: VariantId,
+  addedScore: number,
+  totalVariantScore: number
 ): string {
+  const variantShort = getBundle(lang).variants[variant].shortName;
   if (lang === 'zh') {
-    return isNewRecord
-      ? `已自动保存至排行榜 · ${nickname}`
-      : `排行榜已保留更高分记录 · ${nickname}`;
+    return `已累加 +${addedScore} 至${variantShort}总分：${totalVariantScore.toLocaleString()}（${nickname}）`;
   }
-  return isNewRecord
-    ? `Auto-saved to Leaderboard as ${nickname}`
-    : `Higher record kept on Leaderboard (${nickname})`;
+  return `Added +${addedScore} to ${variantShort} total: ${totalVariantScore.toLocaleString()} (${nickname})`;
 }

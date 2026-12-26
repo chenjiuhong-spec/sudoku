@@ -1,11 +1,15 @@
 import { loadState, saveState } from '@pillowfort/web-kit/platform';
 import {
+  DIFFICULTIES,
   DifficultyId,
+  FeaturedMode,
+  GRID_SIZES,
   GameSettings,
   GridSize,
   Language,
   LeaderboardEntry,
   ScoreBreakdown,
+  VARIANTS,
   VariantId,
   getDifficultyConfig,
   getGridSizeConfig,
@@ -13,12 +17,89 @@ import {
 } from './types';
 
 const KEY_SETTINGS = 'sudoku_settings_v1';
-const KEY_LEADERBOARD = 'sudoku_leaderboard_v1';
+const KEY_LEADERBOARD = 'sudoku_leaderboard_v2';
 const KEY_NICKNAME = 'sudoku_nickname_v1';
-const KEY_BEST_SCORE = 'sudoku_best_score_v1';
+const KEY_BEST_SCORE = 'sudoku_best_score_v2';
 const KEY_PROGRESSION = 'sudoku_progression_v1';
+const KEY_FEATURED_MODE = 'sudoku_featured_mode_v1';
 const LOCAL_LANG_KEY = 'sudoku_lang_v1';
 const LOCAL_PROGRESSION_KEY = 'sudoku_progression_v1';
+const LOCAL_FEATURED_MODE_KEY = 'sudoku_featured_mode';
+
+export const DEFAULT_FEATURED_MODE: FeaturedMode = {
+  variant: 'classic',
+  size: 9,
+  difficulty: 'easy',
+};
+
+const VALID_VARIANT_IDS = new Set<string>(VARIANTS.map((v) => v.id));
+const VALID_GRID_SIZES = new Set<number>(GRID_SIZES.map((g) => g.size));
+const VALID_DIFFICULTY_IDS = new Set<string>(DIFFICULTIES.map((d) => d.id));
+
+function sanitizeFeaturedMode(raw: unknown): FeaturedMode | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.variant !== 'string' || !VALID_VARIANT_IDS.has(obj.variant)) {
+    return null;
+  }
+  if (typeof obj.difficulty !== 'string' || !VALID_DIFFICULTY_IDS.has(obj.difficulty)) {
+    return null;
+  }
+  const variant = obj.variant as VariantId;
+  const difficulty = obj.difficulty as DifficultyId;
+  const vCfg = getVariantConfig(variant);
+  const size: GridSize =
+    vCfg.supportsSizes && typeof obj.size === 'number' && VALID_GRID_SIZES.has(obj.size)
+      ? (obj.size as GridSize)
+      : vCfg.defaultSize;
+  return { variant, size, difficulty };
+}
+
+function readRawCachedFeaturedMode(): FeaturedMode | null {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_FEATURED_MODE_KEY);
+    if (!raw) return null;
+    return sanitizeFeaturedMode(JSON.parse(raw) as unknown);
+  } catch {
+    // Ignore storage access errors in restricted iframes
+    return null;
+  }
+}
+
+export function readCachedFeaturedMode(): FeaturedMode {
+  return readRawCachedFeaturedMode() ?? { ...DEFAULT_FEATURED_MODE };
+}
+
+export function writeCachedFeaturedMode(mode: FeaturedMode): void {
+  const clean = sanitizeFeaturedMode(mode) ?? DEFAULT_FEATURED_MODE;
+  try {
+    window.localStorage.setItem(LOCAL_FEATURED_MODE_KEY, JSON.stringify(clean));
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export async function loadFeaturedMode(): Promise<FeaturedMode> {
+  const local = readRawCachedFeaturedMode();
+  const remote = sanitizeFeaturedMode(
+    await loadState<FeaturedMode | null>(KEY_FEATURED_MODE, null)
+  );
+  if (local) {
+    return local;
+  }
+  if (remote) {
+    writeCachedFeaturedMode(remote);
+    return remote;
+  }
+  return { ...DEFAULT_FEATURED_MODE };
+}
+
+export async function saveFeaturedMode(mode: FeaturedMode): Promise<FeaturedMode> {
+  const clean = sanitizeFeaturedMode(mode) ?? { ...DEFAULT_FEATURED_MODE };
+  writeCachedFeaturedMode(clean);
+  await saveState(KEY_FEATURED_MODE, clean);
+  return clean;
+}
 
 export type DifficultyProgression = Record<string, number>;
 
@@ -104,128 +185,29 @@ export const DEFAULT_SETTINGS: GameSettings = {
   highlightSameDigits: true,
 };
 
-const SEED_LEADERBOARD: LeaderboardEntry[] = [
-  {
-    id: 'seed-expert',
-    nickname: 'GRANDMASTER',
-    variant: 'classic',
-    size: 9,
-    difficulty: 'expert',
-    score: 11680,
-    timeSeconds: 495,
-    mistakes: 0,
-    createdAt: 1700000011000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-samurai',
-    nickname: 'SHOGUN_5',
-    variant: 'samurai',
-    size: 9,
-    difficulty: 'medium',
-    score: 7680,
-    timeSeconds: 840,
-    mistakes: 0,
-    createdAt: 1700000009000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-1',
-    nickname: 'LOGIC_ACE',
-    variant: 'classic',
-    size: 9,
-    difficulty: 'hard',
-    score: 5820,
-    timeSeconds: 318,
-    mistakes: 0,
-    createdAt: 1700000001000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-2',
-    nickname: 'NOVA_9',
-    variant: 'killer',
-    size: 9,
-    difficulty: 'medium',
-    score: 5140,
-    timeSeconds: 392,
-    mistakes: 1,
-    createdAt: 1700000002000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-cube',
-    nickname: 'HYPERCUBE',
-    variant: 'cubenet',
-    size: 9,
-    difficulty: 'medium',
-    score: 4860,
-    timeSeconds: 295,
-    mistakes: 0,
-    createdAt: 1700000008000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-jigsaw',
-    nickname: 'POLY_PRO',
-    variant: 'jigsaw',
-    size: 9,
-    difficulty: 'medium',
-    score: 4520,
-    timeSeconds: 340,
-    mistakes: 0,
-    createdAt: 1700000007000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-3',
-    nickname: 'HEX_MIND',
-    variant: 'classic',
-    size: 16,
-    difficulty: 'easy',
-    score: 4380,
-    timeSeconds: 615,
-    mistakes: 0,
-    createdAt: 1700000003000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-4',
-    nickname: 'X_SOLVER',
-    variant: 'diagonal',
-    size: 9,
-    difficulty: 'medium',
-    score: 4120,
-    timeSeconds: 285,
-    mistakes: 0,
-    createdAt: 1700000004000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-sky',
-    nickname: 'SKYLINE_6',
-    variant: 'skyscraper',
-    size: 6,
-    difficulty: 'medium',
-    score: 3640,
-    timeSeconds: 168,
-    mistakes: 0,
-    createdAt: 1700000010000,
-    isSeed: true,
-  },
-  {
-    id: 'seed-6',
-    nickname: 'SWIFT_6',
-    variant: 'classic',
-    size: 6,
-    difficulty: 'easy',
-    score: 1460,
-    timeSeconds: 74,
-    mistakes: 0,
-    createdAt: 1700000006000,
-    isSeed: true,
-  },
-];
+const LEGACY_SEED_IDS = new Set([
+  'seed-expert',
+  'seed-samurai',
+  'seed-1',
+  'seed-2',
+  'seed-cube',
+  'seed-jigsaw',
+  'seed-4',
+  'seed-sky',
+  'seed-6',
+]);
+
+function isSeededEntry(entry: Partial<LeaderboardEntry> | null | undefined): boolean {
+  if (!entry) return true;
+  if (entry.isSeed === true) return true;
+  if (
+    typeof entry.id === 'string' &&
+    (entry.id.startsWith('seed-') || LEGACY_SEED_IDS.has(entry.id))
+  ) {
+    return true;
+  }
+  return false;
+}
 
 export async function loadSettings(): Promise<GameSettings> {
   const cachedLang = readCachedLanguage();
@@ -263,17 +245,113 @@ export async function saveSettings(settings: GameSettings): Promise<void> {
 }
 
 const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
+const LOCAL_DEVICE_DEFAULT_NAME_KEY = 'sudoku_device_default_name_v1';
+const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
+const LEGACY_DEFAULT_NAME = 'PLAYER 1';
+const DEFAULT_NAME_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+let memoryDeviceDefaultName: string | null = null;
+let memoryPlayerId: string | null = null;
+
+function generatePlayerId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function getOrCreatePlayerId(): string {
+  if (memoryPlayerId) {
+    return memoryPlayerId;
+  }
+  try {
+    const stored = window.localStorage.getItem(LOCAL_PLAYER_ID_KEY);
+    if (typeof stored === 'string' && stored.trim().length >= 8) {
+      memoryPlayerId = stored.trim();
+      return memoryPlayerId;
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+  const generated = generatePlayerId();
+  memoryPlayerId = generated;
+  try {
+    window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, generated);
+  } catch {
+    // Ignore storage access errors
+  }
+  return generated;
+}
+
+function generateUniqueDefaultNickname(): string {
+  const bytes = new Uint8Array(4);
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let suffix = '';
+  for (let i = 0; i < bytes.length; i++) {
+    suffix += DEFAULT_NAME_ALPHABET[bytes[i] % DEFAULT_NAME_ALPHABET.length];
+  }
+  return `Player-${suffix}`;
+}
+
+export function getOrCreateDefaultNickname(): string {
+  if (memoryDeviceDefaultName) {
+    return memoryDeviceDefaultName;
+  }
+  try {
+    const stored = window.localStorage.getItem(LOCAL_DEVICE_DEFAULT_NAME_KEY);
+    if (typeof stored === 'string' && stored.trim()) {
+      const clean = stored.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 16);
+      if (clean && clean.toUpperCase() !== LEGACY_DEFAULT_NAME) {
+        memoryDeviceDefaultName = clean;
+        return clean;
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+  const generated = generateUniqueDefaultNickname();
+  memoryDeviceDefaultName = generated;
+  try {
+    window.localStorage.setItem(LOCAL_DEVICE_DEFAULT_NAME_KEY, generated);
+  } catch {
+    // Ignore storage access errors
+  }
+  return generated;
+}
+
+function isLegacyDefaultName(name: string): boolean {
+  return name.trim().toUpperCase() === LEGACY_DEFAULT_NAME;
+}
 
 export function readCachedNickname(): string {
   try {
     const val = window.localStorage.getItem(LOCAL_NICKNAME_KEY);
-    if (typeof val === 'string' && val.trim()) {
+    if (typeof val === 'string' && val.trim() && !isLegacyDefaultName(val)) {
       return sanitizeNickname(val);
     }
   } catch {
     // Ignore storage access errors in restricted iframes
   }
-  return 'PLAYER 1';
+  const def = getOrCreateDefaultNickname();
+  writeCachedNickname(def);
+  return def;
 }
 
 export function writeCachedNickname(name: string): void {
@@ -287,11 +365,12 @@ export function writeCachedNickname(name: string): void {
 export async function loadNickname(): Promise<string> {
   const cached = readCachedNickname();
   const raw = await loadState<string | null>(KEY_NICKNAME, null);
-  if (typeof raw === 'string' && raw.trim()) {
+  if (typeof raw === 'string' && raw.trim() && !isLegacyDefaultName(raw)) {
     const clean = sanitizeNickname(raw);
     writeCachedNickname(clean);
     return clean;
   }
+  await saveState(KEY_NICKNAME, cached);
   return cached;
 }
 
@@ -307,103 +386,150 @@ export function sanitizeNickname(raw: string): string {
     .replace(/[^\p{L}\p{N} _-]/gu, '')
     .trim()
     .slice(0, 16);
-  return cleaned || 'PLAYER 1';
+  return cleaned || getOrCreateDefaultNickname();
 }
 
-function makeLeaderboardDedupKey(
-  entry: Pick<LeaderboardEntry, 'nickname' | 'variant' | 'size' | 'difficulty'>
+function makeLeaderboardVariantKey(
+  entry: Pick<LeaderboardEntry, 'nickname' | 'variant'>
 ): string {
-  return `${entry.nickname.trim().toLowerCase()}|${entry.variant}|${entry.size}|${entry.difficulty}`;
+  return `${entry.nickname.trim().toLowerCase()}|${entry.variant}`;
 }
 
-function isBetterLeaderboardEntry(
-  candidate: LeaderboardEntry,
-  existing: LeaderboardEntry
-): boolean {
-  if (candidate.score !== existing.score) {
-    return candidate.score > existing.score;
-  }
-  if (candidate.timeSeconds !== existing.timeSeconds) {
-    return candidate.timeSeconds < existing.timeSeconds;
-  }
-  return candidate.createdAt > existing.createdAt;
-}
-
-export function deduplicateLeaderboard(
+export function mergeLeaderboardByVariant(
   entries: LeaderboardEntry[]
 ): LeaderboardEntry[] {
-  const bestByKey = new Map<string, LeaderboardEntry>();
+  const byKey = new Map<string, LeaderboardEntry>();
   for (const entry of entries) {
-    const key = makeLeaderboardDedupKey(entry);
-    const prev = bestByKey.get(key);
-    if (!prev || isBetterLeaderboardEntry(entry, prev)) {
-      bestByKey.set(key, entry);
+    const key = makeLeaderboardVariantKey(entry);
+    const prev = byKey.get(key);
+    const entryGames =
+      typeof entry.gamesPlayed === 'number' && Number.isFinite(entry.gamesPlayed) && entry.gamesPlayed > 0
+        ? Math.floor(entry.gamesPlayed)
+        : 1;
+    if (!prev) {
+      byKey.set(key, {
+        ...entry,
+        gamesPlayed: entryGames,
+      });
+    } else {
+      const prevGames = prev.gamesPlayed ?? 1;
+      const newer = entry.createdAt >= prev.createdAt ? entry : prev;
+      byKey.set(key, {
+        ...newer,
+        score: prev.score + entry.score,
+        timeSeconds: prev.timeSeconds + entry.timeSeconds,
+        mistakes: prev.mistakes + entry.mistakes,
+        gamesPlayed: prevGames + entryGames,
+        isSeed: Boolean(prev.isSeed && entry.isSeed),
+      });
     }
   }
-  return Array.from(bestByKey.values()).sort(
-    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds
+  return Array.from(byKey.values()).sort(
+    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds || b.createdAt - a.createdAt
   );
 }
 
 export async function loadLeaderboard(): Promise<LeaderboardEntry[]> {
   const raw = await loadState<LeaderboardEntry[] | null>(KEY_LEADERBOARD, null);
   if (!Array.isArray(raw) || raw.length === 0) {
-    return SEED_LEADERBOARD.slice().sort((a, b) => b.score - a.score);
+    return [];
   }
-  const valid = raw.filter(
-    (e) =>
-      e &&
+  let removedSeed = false;
+  const valid = raw.filter((e) => {
+    if (isSeededEntry(e)) {
+      removedSeed = true;
+      return false;
+    }
+    return (
       typeof e.nickname === 'string' &&
       Number.isFinite(e.score) &&
       Number.isFinite(e.timeSeconds)
-  );
-  return deduplicateLeaderboard(valid).slice(0, 80);
+    );
+  });
+  const cleaned = mergeLeaderboardByVariant(valid).slice(0, 120);
+  if (removedSeed) {
+    await saveState(KEY_LEADERBOARD, cleaned);
+    const topScore = cleaned.reduce((m, e) => Math.max(m, e.score), 0);
+    await saveState(KEY_BEST_SCORE, topScore);
+  }
+  return cleaned;
 }
 
 export interface AddLeaderboardResult {
   entries: LeaderboardEntry[];
-  isNewRecord: boolean;
+  totalVariantScore: number;
+  gamesPlayed: number;
 }
 
 export async function addLeaderboardEntry(
   entry: Omit<LeaderboardEntry, 'id' | 'createdAt'>
 ): Promise<AddLeaderboardResult> {
   const list = await loadLeaderboard();
+  const cleanName = sanitizeNickname(entry.nickname);
   const fullEntry: LeaderboardEntry = {
     ...entry,
-    nickname: sanitizeNickname(entry.nickname),
+    nickname: cleanName,
+    gamesPlayed: 1,
     id: `run-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     createdAt: Date.now(),
+    isSeed: false,
   };
 
-  const key = makeLeaderboardDedupKey(fullEntry);
-  const existingIdx = list.findIndex((e) => makeLeaderboardDedupKey(e) === key);
-  let isNewRecord = true;
+  const key = makeLeaderboardVariantKey(fullEntry);
+  const existingIdx = list.findIndex((e) => makeLeaderboardVariantKey(e) === key);
+  let totalVariantScore = fullEntry.score;
+  let gamesPlayed = 1;
 
   if (existingIdx >= 0) {
-    if (isBetterLeaderboardEntry(fullEntry, list[existingIdx])) {
-      list[existingIdx] = fullEntry;
-      isNewRecord = true;
-    } else {
-      isNewRecord = false;
-    }
+    const existing = list[existingIdx];
+    totalVariantScore = existing.score + fullEntry.score;
+    gamesPlayed = (existing.gamesPlayed ?? 1) + 1;
+    list[existingIdx] = {
+      ...existing,
+      nickname: cleanName,
+      size: fullEntry.size,
+      difficulty: fullEntry.difficulty,
+      score: totalVariantScore,
+      timeSeconds: existing.timeSeconds + fullEntry.timeSeconds,
+      mistakes: existing.mistakes + fullEntry.mistakes,
+      gamesPlayed,
+      createdAt: fullEntry.createdAt,
+      isSeed: false,
+    };
   } else {
     list.push(fullEntry);
-    isNewRecord = true;
   }
 
-  const trimmed = deduplicateLeaderboard(list).slice(0, 80);
+  const trimmed = mergeLeaderboardByVariant(list).slice(0, 120);
   await saveState(KEY_LEADERBOARD, trimmed);
   const topScore = trimmed.reduce((m, e) => Math.max(m, e.score), 0);
   await saveState(KEY_BEST_SCORE, topScore);
-  return { entries: trimmed, isNewRecord };
+  return { entries: trimmed, totalVariantScore, gamesPlayed };
 }
 
 export async function loadBestScore(): Promise<number> {
-  const raw = await loadState<number>(KEY_BEST_SCORE, 0);
-  if (Number.isFinite(raw) && raw > 0) return raw;
   const list = await loadLeaderboard();
   return list.reduce((m, e) => Math.max(m, e.score), 0);
+}
+
+export function computeBasePoints(variant: VariantId, size: GridSize): number {
+  const variantCfg = getVariantConfig(variant);
+  const sizeCfg = getGridSizeConfig(size);
+  return Math.max(1, Math.round(14 * variantCfg.scoreMultiplier * sizeCfg.scoreMultiplier));
+}
+
+export function computeLiveScore(params: {
+  variant: VariantId;
+  size: GridSize;
+  difficulty: DifficultyId;
+  filledCount: number;
+  totalBlanks: number;
+}): number {
+  if (params.totalBlanks <= 0 || params.filledCount <= 0) return 0;
+  const basePoints = computeBasePoints(params.variant, params.size);
+  const diffCfg = getDifficultyConfig(params.difficulty);
+  const progress = Math.min(1, Math.max(0, params.filledCount / params.totalBlanks));
+  return Math.round(basePoints * diffCfg.multiplier * progress);
 }
 
 export function computeCompletionScore(params: {
@@ -413,29 +539,28 @@ export function computeCompletionScore(params: {
   elapsedSeconds: number;
   mistakes: number;
   hintsUsed: number;
-  liveScore: number;
+  liveScore?: number;
 }): ScoreBreakdown {
   const variantCfg = getVariantConfig(params.variant);
   const sizeCfg = getGridSizeConfig(params.size);
   const diffCfg = getDifficultyConfig(params.difficulty);
 
-  const basePoints = Math.round(
-    800 * variantCfg.scoreMultiplier * sizeCfg.scoreMultiplier + params.liveScore
-  );
+  const basePoints = computeBasePoints(params.variant, params.size);
 
   const par =
     params.variant === 'samurai'
       ? sizeCfg.parSeconds[params.difficulty] * 3.2
       : sizeCfg.parSeconds[params.difficulty];
   const speedRatio = Math.max(0, Math.min(1, (par - params.elapsedSeconds) / par));
-  const timeBonus = Math.round(600 * speedRatio * sizeCfg.scoreMultiplier * variantCfg.scoreMultiplier);
+  const timeBonus = Math.round(4 * speedRatio * sizeCfg.scoreMultiplier * variantCfg.scoreMultiplier);
 
-  const mistakePenalty = params.mistakes * 120;
-  const hintPenalty = params.hintsUsed * 90;
-  const accuracyBonus = Math.max(0, 350 - mistakePenalty - hintPenalty);
+  const mistakePenalty = params.mistakes * 1;
+  const hintPenalty = params.hintsUsed * 1;
+  const accuracyBonus = Math.max(0, 2 - mistakePenalty - hintPenalty);
 
-  const totalScore = Math.round(
-    (basePoints + timeBonus + accuracyBonus) * diffCfg.multiplier
+  const totalScore = Math.max(
+    1,
+    Math.round((basePoints + timeBonus + accuracyBonus) * diffCfg.multiplier)
   );
 
   return {

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <meta name="pillowfort:mobile-ready" content="any">
+  <meta name="pillowfort:mobile-ready" content="portrait">
   <title>Sudoku Logic Arena</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -14,9 +14,6 @@
       <div class="menu-shell">
         <header class="home-header">
           <div class="brand-row">
-            <div class="brand-mark" aria-hidden="true">
-              <span>9</span>
-            </div>
             <div class="brand-copy">
               <h1 id="brand-title" class="brand-title">Sudoku Logic Arena</h1>
               <p id="brand-sub" class="brand-sub">Choose a puzzle mode or jump right in</p>
@@ -35,7 +32,7 @@
               <button id="btn-home-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings">
                 <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="3"></circle>
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
               </button>
               <button id="btn-home-leaderboard" class="pill-btn pill-btn-outline" type="button">
@@ -62,8 +59,7 @@
         </header>
 
         <div class="section-label-row">
-          <h2 id="variant-heading" class="section-label">1. Select Sudoku Variant</h2>
-          <span class="best-chip" id="home-best-chip">Best: 0</span>
+          <h2 id="variant-heading" class="section-label">Select Sudoku Variant</h2>
         </div>
 
         <div id="variant-grid" class="card-grid variant-grid"></div>
@@ -257,12 +253,16 @@
 
         <div class="sub-title-block compact">
           <h2 id="lb-title" class="sub-title">Leaderboard</h2>
-          <p id="lb-subtitle" class="sub-desc">Top scores on this device · Filter by mode or difficulty</p>
+          <p id="lb-subtitle" class="sub-desc">Top 50 global players per variant · Cumulative score</p>
+        </div>
+
+        <div class="lb-mode-tabs" role="tablist" aria-label="Leaderboard Scope">
+          <button id="btn-lb-tab-global" class="lb-tab-btn active" type="button" role="tab" aria-selected="true">Global</button>
+          <button id="btn-lb-tab-local" class="lb-tab-btn" type="button" role="tab" aria-selected="false">Local</button>
         </div>
 
         <div class="filter-bar">
           <div id="lb-variant-filters" class="filter-row filter-row-scroll"></div>
-          <div id="lb-diff-filters" class="filter-row"></div>
         </div>
 
         <div id="lb-list" class="lb-list"></div>
@@ -293,7 +293,7 @@
         <div class="settings-list">
           <label class="setting-row setting-row-input" for="input-player-name">
             <span id="lbl-set-player-name">Player Name</span>
-            <input id="input-player-name" class="setting-name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="PLAYER 1">
+            <input id="input-player-name" class="setting-name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player-XXXX">
           </label>
           <div class="setting-row">
             <span id="lbl-set-lang">Language</span>
@@ -325,6 +325,7 @@
 
     <!-- Victory / Game Over Modal -->
     <div id="modal-result" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Puzzle Result">
+      <canvas id="victory-fx-canvas" class="victory-fx-canvas hidden" aria-hidden="true"></canvas>
       <div class="modal-card result-card">
         <div id="result-icon" class="result-icon">★</div>
         <h3 id="result-title" class="modal-title">Puzzle Solved!</h3>
@@ -334,7 +335,7 @@
 
         <div id="autosave-banner" class="autosave-banner hidden" role="status">
           <span class="autosave-check" aria-hidden="true">✓</span>
-          <span id="autosave-text">Auto-saved to Leaderboard as PLAYER 1</span>
+          <span id="autosave-text">Auto-saved to Leaderboard</span>
         </div>
 
         <div class="modal-stack">

@@ -130,8 +130,20 @@ export interface LeaderboardEntry {
   score: number;
   timeSeconds: number;
   mistakes: number;
+  gamesPlayed?: number;
   createdAt: number;
   isSeed?: boolean;
+}
+
+export type LeaderboardTab = 'global' | 'local';
+
+export interface GlobalLeaderboardEntry {
+  rank: number;
+  player_id: string;
+  player_name: string;
+  mode: VariantId;
+  total_score: number;
+  games_cleared: number;
 }
 
 export interface GameSettings {
@@ -140,6 +152,12 @@ export interface GameSettings {
   sfxEnabled: boolean;
   autoClearNotes: boolean;
   highlightSameDigits: boolean;
+}
+
+export interface FeaturedMode {
+  variant: VariantId;
+  size: GridSize;
+  difficulty: DifficultyId;
 }
 
 export interface ScoreBreakdown {
@@ -162,6 +180,7 @@ export interface GameHandle {
     variant: VariantId;
     size: GridSize;
     difficulty: DifficultyId;
+    featuredMode: FeaturedMode;
     puzzleStage: number;
     difficultyRating: number;
     elapsedSeconds: number;
@@ -171,6 +190,7 @@ export interface GameHandle {
     notesMode: boolean;
     paused: boolean;
     won: boolean;
+    playerId: string;
     playerName: string;
     player: { row: number; col: number };
   };
@@ -182,6 +202,7 @@ export interface GameHandle {
   selectCell(row: number, col: number): void;
   enterDigit(digit: number): void;
   solveNextCell(): boolean;
+  getLeaderboard(): LeaderboardEntry[];
 }
 
 declare global {
