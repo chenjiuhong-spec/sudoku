@@ -121,9 +121,46 @@ export interface MoveRecord {
   clearedPeerNotes: Array<{ row: number; col: number; digit: number }>;
 }
 
+export interface CountryOption {
+  code: string;
+  flag: string;
+  nameEn: string;
+  nameZh: string;
+}
+
+export const COUNTRIES: CountryOption[] = [
+  { code: 'CN', flag: '🇨🇳', nameEn: 'China', nameZh: '中国' },
+  { code: 'US', flag: '🇺🇸', nameEn: 'United States', nameZh: '美国' },
+  { code: 'JP', flag: '🇯🇵', nameEn: 'Japan', nameZh: '日本' },
+  { code: 'KR', flag: '🇰🇷', nameEn: 'South Korea', nameZh: '韩国' },
+  { code: 'GB', flag: '🇬🇧', nameEn: 'United Kingdom', nameZh: '英国' },
+  { code: 'CA', flag: '🇨🇦', nameEn: 'Canada', nameZh: '加拿大' },
+  { code: 'AU', flag: '🇦🇺', nameEn: 'Australia', nameZh: '澳大利亚' },
+  { code: 'DE', flag: '🇩🇪', nameEn: 'Germany', nameZh: '德国' },
+  { code: 'FR', flag: '🇫🇷', nameEn: 'France', nameZh: '法国' },
+  { code: 'SG', flag: '🇸🇬', nameEn: 'Singapore', nameZh: '新加坡' },
+  { code: 'HK', flag: '🇭🇰', nameEn: 'Hong Kong', nameZh: '中国香港' },
+  { code: 'TW', flag: '🇹🇼', nameEn: 'Taiwan', nameZh: '中国台湾' },
+  { code: 'MY', flag: '🇲🇾', nameEn: 'Malaysia', nameZh: '马来西亚' },
+  { code: 'ES', flag: '🇪🇸', nameEn: 'Spain', nameZh: '西班牙' },
+  { code: 'IT', flag: '🇮🇹', nameEn: 'Italy', nameZh: '意大利' },
+  { code: 'BR', flag: '🇧🇷', nameEn: 'Brazil', nameZh: '巴西' },
+  { code: 'IN', flag: '🇮🇳', nameEn: 'India', nameZh: '印度' },
+  { code: 'NL', flag: '🇳🇱', nameEn: 'Netherlands', nameZh: '荷兰' },
+  { code: 'SE', flag: '🇸🇪', nameEn: 'Sweden', nameZh: '瑞典' },
+  { code: 'UN', flag: '🌍', nameEn: 'Global', nameZh: '全球' },
+];
+
+export function getCountryByCode(code?: string | null): CountryOption {
+  const upper = (code ?? '').trim().toUpperCase();
+  return COUNTRIES.find((c) => c.code === upper) ?? COUNTRIES[COUNTRIES.length - 1];
+}
+
 export interface LeaderboardEntry {
   id: string;
   nickname: string;
+  playerId?: string;
+  countryCode?: string;
   variant: VariantId;
   size: GridSize;
   difficulty: DifficultyId;
@@ -136,12 +173,14 @@ export interface LeaderboardEntry {
 }
 
 export type LeaderboardTab = 'global' | 'local';
+export type LeaderboardMode = VariantId | 'all';
 
 export interface GlobalLeaderboardEntry {
   rank: number;
   player_id: string;
   player_name: string;
-  mode: VariantId;
+  country?: string;
+  mode: LeaderboardMode;
   total_score: number;
   games_cleared: number;
 }
@@ -174,6 +213,7 @@ export interface GameHandle {
     subScreen: ScreenId;
     language: Language;
     score: number;
+    totalScore: number;
     lives: number;
     mistakes: number;
     maxMistakes: number;
@@ -192,6 +232,8 @@ export interface GameHandle {
     won: boolean;
     playerId: string;
     playerName: string;
+    playerCountry: string;
+    playerFlag: string;
     player: { row: number; col: number };
   };
   sim(seconds: number): void;

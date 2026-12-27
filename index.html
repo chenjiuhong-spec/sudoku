@@ -13,6 +13,25 @@
     <section id="screen-title" class="screen screen-menu active" aria-label="Select Sudoku Variant">
       <div class="menu-shell">
         <header class="home-header">
+          <div class="player-profile-bar">
+            <button id="btn-home-profile" class="profile-identity-btn" type="button" aria-label="Edit Player Profile">
+              <span id="home-player-flag" class="profile-flag" aria-hidden="true"></span>
+              <div class="profile-name-wrap">
+                <span id="home-player-name" class="profile-name">CleverFox#3821</span>
+                <span id="home-player-edit-hint" class="profile-edit-hint">Tap to edit</span>
+              </div>
+            </button>
+            <button id="btn-home-total-score" class="profile-score-box" type="button" aria-label="Global Leaderboard Total Score">
+              <span class="profile-score-label-row">
+                <span id="home-total-score-label" class="profile-score-label">Total Score</span>
+                <svg class="profile-score-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+              </span>
+              <span id="home-total-score" class="profile-score-value">0</span>
+            </button>
+          </div>
+
           <div class="brand-row">
             <div class="brand-copy">
               <h1 id="brand-title" class="brand-title">Sudoku Logic Arena</h1>
@@ -293,8 +312,15 @@
         <div class="settings-list">
           <label class="setting-row setting-row-input" for="input-player-name">
             <span id="lbl-set-player-name">Player Name</span>
-            <input id="input-player-name" class="setting-name-input" type="text" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Player-XXXX">
+            <input id="input-player-name" class="setting-name-input" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="CleverFox#3821">
           </label>
+          <div class="setting-row setting-row-country">
+            <div class="country-row-header">
+              <span id="lbl-set-nationality">Nationality</span>
+              <span id="settings-country-current" class="country-current">United States</span>
+            </div>
+            <div id="country-picker-grid" class="country-grid" role="radiogroup" aria-label="Select Nationality"></div>
+          </div>
           <div class="setting-row">
             <span id="lbl-set-lang">Language</span>
             <div class="lang-seg">

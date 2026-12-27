@@ -1,4 +1,4 @@
-import { GlobalLeaderboardEntry, VariantId } from './types';
+import { GlobalLeaderboardEntry, LeaderboardMode, VARIANTS, VariantId } from './types';
 
 export const WORKER_BASE_URL = 'https://sudoku-score.aishiping.workers.dev';
 
@@ -10,6 +10,7 @@ export type GlobalLeaderboardErrorReason = 'csp' | 'timeout' | 'http' | 'parse' 
 export interface SubmitScorePayload {
   player_id: string;
   player_name: string;
+  country?: string;
   mode: VariantId;
   score_delta: number;
 }
@@ -48,6 +49,12 @@ function buildWorkerUrl(path: string): string {
   const base = WORKER_BASE_URL.replace(/\/+$/, '');
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   return `${base}${cleanPath}`;
+}
+
+function normalizeCountryCode(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const upper = val.trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(upper) ? upper : undefined;
 }
 
 function classifyFetchError(
@@ -93,6 +100,7 @@ export async function submitGlobalScore(
 ): Promise<SubmitScoreResult> {
   const startedAt = Date.now();
   try {
+    const country = normalizeCountryCode(payload.country);
     const res = await fetchWithTimeout(
       buildWorkerUrl('/api/score'),
       {
@@ -103,6 +111,7 @@ export async function submitGlobalScore(
         body: JSON.stringify({
           player_id: payload.player_id,
           player_name: payload.player_name,
+          ...(country ? { country } : {}),
           mode: payload.mode,
           score_delta: Math.max(0, Math.round(payload.score_delta)),
         }),
@@ -163,13 +172,12 @@ function parseNumber(val: unknown, fallback = 0): number {
   return fallback;
 }
 
-export async function fetchGlobalLeaderboard(
-  mode: VariantId,
-  limit = 50
+async function fetchSingleModeLeaderboard(
+  mode: LeaderboardMode,
+  clampedLimit: number
 ): Promise<FetchLeaderboardResult> {
   const startedAt = Date.now();
   try {
-    const clampedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
     const url = buildWorkerUrl(
       `/api/leaderboard?mode=${encodeURIComponent(mode)}&limit=${clampedLimit}`
     );
@@ -205,6 +213,7 @@ export async function fetchGlobalLeaderboard(
       const playerId = String(rec.player_id ?? rec.playerId ?? '');
       const playerName =
         String(rec.player_name ?? rec.playerName ?? rec.nickname ?? 'Player').trim() || 'Player';
+      const country = normalizeCountryCode(rec.country ?? rec.country_code ?? rec.countryCode);
       const totalScore = Math.max(
         0,
         Math.round(parseNumber(rec.total_score ?? rec.totalScore ?? rec.score, 0))
@@ -224,6 +233,7 @@ export async function fetchGlobalLeaderboard(
         rank,
         player_id: playerId,
         player_name: playerName,
+        ...(country ? { country } : {}),
         mode,
         total_score: totalScore,
         games_cleared: gamesCleared,
@@ -240,4 +250,120 @@ export async function fetchGlobalLeaderboard(
       error: classified.error,
     };
   }
+}
+
+function aggregateGlobalEntries(
+  perModeEntries: GlobalLeaderboardEntry[][],
+  limit: number
+): GlobalLeaderboardEntry[] {
+  const byPlayer = new Map<string, GlobalLeaderboardEntry>();
+  for (const list of perModeEntries) {
+    for (const entry of list) {
+      const key =
+        entry.player_id !== ''
+          ? `id:${entry.player_id}`
+          : `name:${entry.player_name.trim().toLowerCase()}`;
+      const existing = byPlayer.get(key);
+      if (!existing) {
+        byPlayer.set(key, {
+          rank: 0,
+          player_id: entry.player_id,
+          player_name: entry.player_name,
+          ...(entry.country ? { country: entry.country } : {}),
+          mode: 'all',
+          total_score: entry.total_score,
+          games_cleared: entry.games_cleared,
+        });
+      } else {
+        existing.total_score += entry.total_score;
+        existing.games_cleared += entry.games_cleared;
+        if (!existing.country && entry.country) {
+          existing.country = entry.country;
+        }
+        if (
+          (!existing.player_name || existing.player_name === 'Player') &&
+          entry.player_name &&
+          entry.player_name !== 'Player'
+        ) {
+          existing.player_name = entry.player_name;
+        }
+      }
+    }
+  }
+
+  const sorted = Array.from(byPlayer.values())
+    .sort(
+      (a, b) =>
+        b.total_score - a.total_score ||
+        b.games_cleared - a.games_cleared ||
+        a.player_name.localeCompare(b.player_name)
+    )
+    .slice(0, limit);
+
+  for (let i = 0; i < sorted.length; i++) {
+    sorted[i].rank = i + 1;
+  }
+  return sorted;
+}
+
+export async function fetchGlobalLeaderboard(
+  mode: LeaderboardMode,
+  limit = 50
+): Promise<FetchLeaderboardResult> {
+  const clampedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
+  if (mode !== 'all') {
+    return fetchSingleModeLeaderboard(mode, clampedLimit);
+  }
+
+  // First try the Worker's native ?mode=all endpoint
+  const direct = await fetchSingleModeLeaderboard('all', clampedLimit);
+  if (direct.ok && direct.entries.length > 0) {
+    const sorted = direct.entries
+      .slice()
+      .sort(
+        (a, b) =>
+          b.total_score - a.total_score ||
+          b.games_cleared - a.games_cleared ||
+          a.rank - b.rank
+      )
+      .slice(0, clampedLimit)
+      .map((entry, idx) => ({
+        ...entry,
+        mode: 'all' as const,
+        rank: idx + 1,
+      }));
+    return { ok: true, entries: sorted };
+  }
+
+  // Fail fast on connectivity / CSP / timeout errors without firing 12 parallel requests
+  if (!direct.ok && direct.reason !== 'http') {
+    return direct;
+  }
+
+  // Fallback: fetch all individual variant leaderboards in parallel and aggregate per player
+  const perVariantLimit = Math.max(clampedLimit, 50);
+  const settled = await Promise.allSettled(
+    VARIANTS.map((v) => fetchSingleModeLeaderboard(v.id, perVariantLimit))
+  );
+
+  const succeededLists: GlobalLeaderboardEntry[][] = [];
+  let firstError: FetchLeaderboardResult | null = null;
+  for (const outcome of settled) {
+    if (outcome.status === 'fulfilled') {
+      if (outcome.value.ok) {
+        succeededLists.push(outcome.value.entries);
+      } else if (!firstError) {
+        firstError = outcome.value;
+      }
+    }
+  }
+
+  if (succeededLists.length === 0) {
+    return firstError ?? direct;
+  }
+
+  return {
+    ok: true,
+    entries: aggregateGlobalEntries(succeededLists, clampedLimit),
+  };
 }

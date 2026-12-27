@@ -784,13 +784,13 @@ export class BoardCanvas {
       ctx.strokeRect(fx, fy, fw, fh);
 
       // Subtle watermark face tag in top-right corner of the face
-      const tagPx = Math.max(7, Math.round(cell * 0.24));
+      const tagPx = Math.max(6, Math.round(cell * 0.20));
       ctx.save();
       ctx.font = `700 ${tagPx}px "VarelaRound", sans-serif`;
       ctx.fillStyle = 'rgba(100, 116, 139, 0.55)';
       ctx.textAlign = 'right';
       ctx.textBaseline = 'top';
-      ctx.fillText(faceLabels[f.id], fx + fw - 3, fy + 2);
+      ctx.fillText(faceLabels[f.id], fx + fw - 2.5, fy + 1.5);
       ctx.restore();
     }
 

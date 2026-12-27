@@ -54,11 +54,16 @@ export interface TranslationBundle {
   lbTabGlobal: string;
   lbTabLocal: string;
   lbSubtitle: string;
+  lbSubtitleAll: string;
   lbGlobalSubtitle: string;
+  lbGlobalSubtitleAll: string;
   allModes: string;
+  allModesTag: string;
   allDifficulties: string;
   lbEmpty: string;
+  lbEmptyAll: string;
   lbGlobalEmpty: string;
+  lbGlobalEmptyAll: string;
   lbLoading: string;
   lbOfflineTitle: string;
   lbOfflineDesc: string;
@@ -75,6 +80,9 @@ export interface TranslationBundle {
   settings: string;
   playerNameLabel: string;
   playerNamePlaceholder: string;
+  nationalityLabel: string;
+  totalScoreLabel: string;
+  profileEditHint: string;
   languageLabel: string;
   bgMusic: string;
   sfx: string;
@@ -142,11 +150,16 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     lbTabGlobal: 'Global',
     lbTabLocal: 'Local',
     lbSubtitle: 'Accumulated scores per variant · All difficulties combined',
+    lbSubtitleAll: 'Total score across all Sudoku variants combined',
     lbGlobalSubtitle: 'Top 50 global players per variant · Cumulative score',
+    lbGlobalSubtitleAll: 'Top 50 global players · Total score across all modes',
     allModes: 'All Modes',
+    allModesTag: 'All Modes',
     allDifficulties: 'All Difficulties',
     lbEmpty: 'No scores recorded for this variant yet. Solve a puzzle to claim #1!',
+    lbEmptyAll: 'No scores recorded yet. Solve a puzzle to claim #1!',
     lbGlobalEmpty: 'No global scores for this variant yet. Solve a puzzle to claim #1!',
+    lbGlobalEmptyAll: 'No global scores yet. Solve a puzzle to claim #1!',
     lbLoading: 'Loading global rankings...',
     lbOfflineTitle: 'Global leaderboard unavailable',
     lbOfflineDesc: 'Unable to reach the server right now. Check your connection or view local rankings.',
@@ -162,7 +175,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     changeMode: 'Change Mode',
     settings: 'Settings',
     playerNameLabel: 'Player Name',
-    playerNamePlaceholder: 'Player-XXXX',
+    playerNamePlaceholder: 'CleverFox#3821',
+    nationalityLabel: 'Nationality',
+    totalScoreLabel: 'Total Score',
+    profileEditHint: 'Tap to edit',
     languageLabel: 'Language',
     bgMusic: 'Background Music',
     sfx: 'Sound Effects',
@@ -336,11 +352,16 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     lbTabGlobal: '全球榜',
     lbTabLocal: '本地榜',
     lbSubtitle: '按玩法累计总分 · 同玩法各难度分数自动累加',
+    lbSubtitleAll: '全部数独玩法分数总和排行',
     lbGlobalSubtitle: '各玩法全球前 50 名 · 累计总分排行',
-    allModes: '全部玩法',
+    lbGlobalSubtitleAll: '全球前 50 名 · 全部数独玩法累计总分',
+    allModes: '总榜',
+    allModesTag: '全部玩法',
     allDifficulties: '全部难度',
     lbEmpty: '该玩法暂无记录，完成一局即可登上榜首！',
+    lbEmptyAll: '暂无成绩记录，完成一局即可登上榜首！',
     lbGlobalEmpty: '该玩法暂无全球记录，完成一局即可登上榜首！',
+    lbGlobalEmptyAll: '全球总榜暂无记录，完成一局即可登上榜首！',
     lbLoading: '正在加载全球排行榜...',
     lbOfflineTitle: '暂时无法连接全球排行榜',
     lbOfflineDesc: '当前处于离线状态或服务器暂时无法访问，您可以重试或查看本地排行榜。',
@@ -356,7 +377,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     changeMode: '切换玩法',
     settings: '设置',
     playerNameLabel: '玩家名称',
-    playerNamePlaceholder: 'Player-XXXX',
+    playerNamePlaceholder: '灵动小狐#3821',
+    nationalityLabel: '国籍',
+    totalScoreLabel: '总分',
+    profileEditHint: '点击编辑',
     languageLabel: '界面语言',
     bgMusic: '背景音乐',
     sfx: '音效反馈',

@@ -1,6 +1,7 @@
 import { SudokuAudio } from './audio';
 import { BoardCanvas } from './boardCanvas';
 import { FireworksOverlay } from './fireworks';
+import { renderFlagSvg } from './flags';
 import {
   GlobalLeaderboardErrorReason,
   fetchGlobalLeaderboard,
@@ -20,26 +21,32 @@ import {
   DEFAULT_SETTINGS,
   DifficultyProgression,
   addLeaderboardEntry,
+  aggregateLeaderboardAllModes,
   computeCompletionScore,
   computeLiveScore,
   getOrCreateDefaultNickname,
   getOrCreatePlayerId,
   loadBestScore,
+  loadCountry,
   loadFeaturedMode,
   loadLeaderboard,
   loadNickname,
   loadProgression,
   loadSettings,
   makeProgressionKey,
+  readCachedCountry,
   readCachedFeaturedMode,
   readCachedLanguage,
   readCachedNickname,
   readCachedProgression,
+  sanitizeCountryCode,
   sanitizeNickname,
+  saveCountry,
   saveFeaturedMode,
   saveNickname,
   saveProgression,
   saveSettings,
+  updatePlayerLeaderboardProfile,
 } from './storage';
 import { generatePuzzle } from './sudoku/generator';
 import {
@@ -51,6 +58,7 @@ import {
   isActiveCell,
 } from './sudoku/rules';
 import {
+  COUNTRIES,
   DIFFICULTIES,
   DifficultyId,
   FeaturedMode,
@@ -60,6 +68,7 @@ import {
   GridSize,
   Language,
   LeaderboardEntry,
+  LeaderboardMode,
   LeaderboardTab,
   MoveRecord,
   PuzzleData,
@@ -69,6 +78,7 @@ import {
   VariantId,
   digitToSymbol,
   formatTime,
+  getCountryByCode,
   getDifficultyConfig,
   getVariantConfig,
 } from './types';
@@ -101,7 +111,8 @@ class SudokuApp {
   private leaderboard: LeaderboardEntry[] = [];
   private bestScore = 0;
   private playerId = getOrCreatePlayerId();
-  private nickname = readCachedNickname();
+  private nickname = readCachedNickname(this.settings.language);
+  private countryCode = readCachedCountry();
   private progression: DifficultyProgression = readCachedProgression();
   private featuredMode: FeaturedMode = readCachedFeaturedMode();
   private featuredModeTouched = false;
@@ -115,8 +126,8 @@ class SudokuApp {
 
   // Leaderboard state (Global Workers + D1 & Local fallback)
   private lbTab: LeaderboardTab = 'global';
-  private lbFilterVariant: VariantId | 'all' = 'all';
-  private lbGlobalVariant: VariantId = this.featuredMode.variant;
+  private lbFilterVariant: LeaderboardMode = 'all';
+  private lbGlobalVariant: LeaderboardMode = 'all';
   private globalEntries: GlobalLeaderboardEntry[] = [];
   private globalLoading = false;
   private globalError = false;
@@ -195,10 +206,11 @@ class SudokuApp {
   }
 
   private async hydrate(): Promise<void> {
-    const [settings, lb, nick, prog, featured] = await Promise.all([
+    const [settings, lb, nick, country, prog, featured] = await Promise.all([
       loadSettings(),
       loadLeaderboard(),
-      loadNickname(),
+      loadNickname(this.settings.language),
+      loadCountry(),
       loadProgression(),
       loadFeaturedMode(),
     ]);
@@ -206,6 +218,7 @@ class SudokuApp {
     this.leaderboard = lb;
     this.bestScore = lb.reduce((m, e) => Math.max(m, e.score), 0);
     this.nickname = nick;
+    this.countryCode = country;
     for (const [k, v] of Object.entries(prog)) {
       this.progression[k] = Math.max(this.progression[k] ?? 0, v);
     }
@@ -216,6 +229,117 @@ class SudokuApp {
     this.audio.applySettings(this.settings);
     this.applyLanguage();
     this.syncSettingsUI();
+    this.syncHomeProfileBar();
+    this.renderLeaderboard();
+    this.syncWindowState();
+  }
+
+  private getPlayerTotalScore(): number {
+    const keyName = sanitizeNickname(this.nickname, this.settings.language).trim().toLowerCase();
+    let total = 0;
+    for (const entry of this.leaderboard) {
+      const matchesPlayer =
+        (entry.playerId && entry.playerId === this.playerId) ||
+        entry.nickname.trim().toLowerCase() === keyName;
+      if (matchesPlayer) {
+        total += entry.score;
+      }
+    }
+    return total;
+  }
+
+  private syncHomeProfileBar(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const country = getCountryByCode(this.countryCode);
+    const countryLabel = lang === 'zh' ? country.nameZh : country.nameEn;
+    const totalScore = this.getPlayerTotalScore();
+
+    const flagEl = byId('home-player-flag');
+    flagEl.innerHTML = renderFlagSvg(country.code, {
+      className: 'flag-svg flag-svg-profile',
+      width: 22,
+      height: 15,
+    });
+    flagEl.title = countryLabel;
+    byId('home-player-name').textContent = this.nickname;
+    byId('home-player-edit-hint').textContent = b.profileEditHint;
+    byId('home-total-score-label').textContent = b.totalScoreLabel;
+    byId('home-total-score').textContent = totalScore.toLocaleString();
+    byId('btn-home-profile').setAttribute(
+      'aria-label',
+      `${countryLabel} · ${this.nickname} · ${b.profileEditHint}`
+    );
+    const totalScoreBtn = byId('btn-home-total-score');
+    totalScoreBtn.title = `${b.lbTabGlobal} · ${b.allModes}`;
+    totalScoreBtn.setAttribute(
+      'aria-label',
+      `${b.totalScoreLabel}: ${totalScore.toLocaleString()} · ${b.lbTabGlobal} (${b.allModes})`
+    );
+  }
+
+  private buildCountryPicker(): void {
+    const lang = this.settings.language;
+    const grid = byId('country-picker-grid');
+    grid.innerHTML = '';
+    for (const c of COUNTRIES) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `country-btn${c.code === this.countryCode ? ' active' : ''}`;
+      btn.dataset.country = c.code;
+      const label = lang === 'zh' ? c.nameZh : c.nameEn;
+      btn.innerHTML = renderFlagSvg(c.code, {
+        className: 'flag-svg flag-svg-picker',
+        width: 24,
+        height: 16,
+      });
+      btn.title = label;
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('role', 'radio');
+      btn.setAttribute('aria-checked', String(c.code === this.countryCode));
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.selectCountry(c.code);
+      });
+      grid.appendChild(btn);
+    }
+    this.syncCountryPickerSelection();
+  }
+
+  private syncCountryPickerSelection(): void {
+    const lang = this.settings.language;
+    const current = getCountryByCode(this.countryCode);
+    const currentLabel = lang === 'zh' ? current.nameZh : current.nameEn;
+    byId('settings-country-current').innerHTML = `${renderFlagSvg(current.code, {
+      className: 'flag-svg flag-svg-inline',
+      width: 18,
+      height: 12,
+    })}<span>${escapeHtml(currentLabel)}</span>`;
+    const buttons = byId('country-picker-grid').querySelectorAll<HTMLButtonElement>('.country-btn');
+    buttons.forEach((btn) => {
+      const active = btn.dataset.country === this.countryCode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+
+  private selectCountry(code: string): void {
+    const clean = sanitizeCountryCode(code);
+    if (this.countryCode === clean) return;
+    this.countryCode = clean;
+    void saveCountry(clean);
+    void updatePlayerLeaderboardProfile(this.playerId, this.nickname, this.nickname, clean).then(
+      (updated) => {
+        this.leaderboard = updated;
+        this.syncHomeProfileBar();
+        if (this.lbTab === 'local') {
+          this.renderLeaderboard();
+        }
+      }
+    );
+    this.syncCountryPickerSelection();
+    this.syncHomeProfileBar();
     this.renderLeaderboard();
     this.syncWindowState();
   }
@@ -251,6 +375,7 @@ class SudokuApp {
     document.title = b.appTitle;
 
     // Home header & banner
+    this.syncHomeProfileBar();
     byId('brand-title').textContent = b.appTitle;
     byId('brand-sub').textContent = b.appSubtitle;
     byId('btn-home-lb-label').textContent = b.leaderboard;
@@ -296,7 +421,9 @@ class SudokuApp {
     // Settings modal
     byId('settings-title').textContent = b.settings;
     byId('lbl-set-player-name').textContent = b.playerNameLabel;
-    byId<HTMLInputElement>('input-player-name').placeholder = getOrCreateDefaultNickname();
+    byId<HTMLInputElement>('input-player-name').placeholder = getOrCreateDefaultNickname(lang);
+    byId('lbl-set-nationality').textContent = b.nationalityLabel;
+    this.buildCountryPicker();
     byId('lbl-set-lang').textContent = b.languageLabel;
     byId('lbl-set-music').textContent = b.bgMusic;
     byId('lbl-set-sfx').textContent = b.sfx;
@@ -319,11 +446,15 @@ class SudokuApp {
     if (this.puzzle) {
       this.syncVariantLegend();
       this.syncPlayingHUD();
-      if (this.paused) {
+      if (this.currentScreen === 'playing' && this.paused) {
         const dCfg = b.difficulties[this.puzzle.difficulty];
         byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dCfg.name} ${formatStageCompact(lang, this.puzzle.stage)}`;
       }
-      if (this.gameOver) {
+      if (
+        this.currentScreen === 'playing' &&
+        this.gameOver &&
+        !this.modalResult.classList.contains('hidden')
+      ) {
         this.showResultModal(this.won);
       }
     }
@@ -533,8 +664,15 @@ class SudokuApp {
   private syncLeaderboardHeader(): void {
     const b = getBundle(this.settings.language);
     const isGlobal = this.lbTab === 'global';
+    const isAll = isGlobal ? this.lbGlobalVariant === 'all' : this.lbFilterVariant === 'all';
     byId('lb-arena-pill').textContent = isGlobal ? b.globalArena : b.localArena;
-    byId('lb-subtitle').textContent = isGlobal ? b.lbGlobalSubtitle : b.lbSubtitle;
+    byId('lb-subtitle').textContent = isGlobal
+      ? isAll
+        ? b.lbGlobalSubtitleAll
+        : b.lbGlobalSubtitle
+      : isAll
+        ? b.lbSubtitleAll
+        : b.lbSubtitle;
     const globalBtn = byId('btn-lb-tab-global');
     const localBtn = byId('btn-lb-tab-local');
     globalBtn.textContent = b.lbTabGlobal;
@@ -567,16 +705,22 @@ class SudokuApp {
     const varRow = byId('lb-variant-filters');
     varRow.innerHTML = '';
 
+    const varItems: Array<{ id: LeaderboardMode; label: string }> = [
+      { id: 'all', label: b.allModes },
+      ...VARIANTS.map((v) => ({ id: v.id, label: b.variants[v.id].shortName })),
+    ];
+
     if (this.lbTab === 'global') {
-      for (const v of VARIANTS) {
+      for (const item of varItems) {
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.className = `filter-chip${v.id === this.lbGlobalVariant ? ' active' : ''}`;
-        chip.textContent = b.variants[v.id].shortName;
+        chip.className = `filter-chip${item.id === this.lbGlobalVariant ? ' active' : ''}`;
+        chip.textContent = item.label;
         chip.addEventListener('click', () => {
           this.audio.play('btn');
-          if (this.lbGlobalVariant === v.id && !this.globalError) return;
-          this.lbGlobalVariant = v.id;
+          if (this.lbGlobalVariant === item.id && !this.globalError) return;
+          this.lbGlobalVariant = item.id;
+          this.syncLeaderboardHeader();
           this.buildLeaderboardFilters();
           void this.loadGlobalLeaderboard();
         });
@@ -585,10 +729,6 @@ class SudokuApp {
       return;
     }
 
-    const varItems: Array<{ id: VariantId | 'all'; label: string }> = [
-      { id: 'all', label: b.allModes },
-      ...VARIANTS.map((v) => ({ id: v.id, label: b.variants[v.id].shortName })),
-    ];
     for (const item of varItems) {
       const chip = document.createElement('button');
       chip.type = 'button';
@@ -597,6 +737,7 @@ class SudokuApp {
       chip.addEventListener('click', () => {
         this.audio.play('btn');
         this.lbFilterVariant = item.id;
+        this.syncLeaderboardHeader();
         this.buildLeaderboardFilters();
         this.renderLeaderboard();
       });
@@ -638,6 +779,18 @@ class SudokuApp {
       launchQuickPlay();
     });
     byId('quick-play-banner').addEventListener('click', launchQuickPlay);
+
+    byId('btn-home-profile').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.openSettings();
+    });
+
+    byId('btn-home-total-score').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.openLeaderboard('title', { tab: 'global', mode: 'all' });
+    });
 
     byId('btn-home-leaderboard').addEventListener('click', () => {
       this.unlockAudio();
@@ -755,12 +908,28 @@ class SudokuApp {
     // Settings modal
     const playerNameInput = byId<HTMLInputElement>('input-player-name');
     const commitPlayerName = (normalizeInput: boolean) => {
-      const cleaned = sanitizeNickname(playerNameInput.value);
+      const prevName = this.nickname;
+      const cleaned = sanitizeNickname(playerNameInput.value, this.settings.language);
       this.nickname = cleaned;
       if (normalizeInput) {
         playerNameInput.value = cleaned;
       }
       void saveNickname(cleaned);
+      if (prevName !== cleaned) {
+        void updatePlayerLeaderboardProfile(
+          this.playerId,
+          prevName,
+          cleaned,
+          this.countryCode
+        ).then((updated) => {
+          this.leaderboard = updated;
+          this.syncHomeProfileBar();
+          if (this.lbTab === 'local') {
+            this.renderLeaderboard();
+          }
+        });
+      }
+      this.syncHomeProfileBar();
       this.syncWindowState();
     };
     playerNameInput.addEventListener('input', () => {
@@ -862,12 +1031,20 @@ class SudokuApp {
     this.syncWindowState();
   }
 
-  private openLeaderboard(returnTo: ScreenId): void {
+  private openLeaderboard(
+    returnTo: ScreenId,
+    opts?: { tab?: LeaderboardTab; mode?: LeaderboardMode }
+  ): void {
     this.previousScreen = returnTo;
-    if (this.puzzle) {
-      this.lbGlobalVariant = this.puzzle.variant;
-    } else if (this.featuredMode) {
-      this.lbGlobalVariant = this.featuredMode.variant;
+    if (opts?.tab) {
+      this.lbTab = opts.tab;
+    }
+    if (opts?.mode) {
+      if (this.lbTab === 'global') {
+        this.lbGlobalVariant = opts.mode;
+      } else {
+        this.lbFilterVariant = opts.mode;
+      }
     }
     this.syncLeaderboardHeader();
     this.buildLeaderboardFilters();
@@ -1589,11 +1766,13 @@ class SudokuApp {
     const puzzleSize = this.puzzle.size;
     const puzzleDifficulty = this.puzzle.difficulty;
     const scoreDelta = this.finalBreakdown.totalScore;
-    const cleaned = sanitizeNickname(this.nickname);
+    const cleaned = sanitizeNickname(this.nickname, this.settings.language);
     this.nickname = cleaned;
 
     const result = await addLeaderboardEntry({
       nickname: cleaned,
+      playerId: this.playerId,
+      countryCode: this.countryCode,
       variant: puzzleVariant,
       size: puzzleSize,
       difficulty: puzzleDifficulty,
@@ -1604,6 +1783,7 @@ class SudokuApp {
     this.leaderboard = result.entries;
     this.lastSavedVariantTotal = result.totalVariantScore;
     this.bestScore = Math.max(this.bestScore, result.totalVariantScore);
+    this.syncHomeProfileBar();
     if (this.lbTab === 'local') {
       this.renderLeaderboard();
     }
@@ -1628,6 +1808,7 @@ class SudokuApp {
     const remoteRes = await submitGlobalScore({
       player_id: this.playerId,
       player_name: cleaned,
+      country: this.countryCode,
       mode: puzzleVariant,
       score_delta: scoreDelta,
     });
@@ -1686,11 +1867,16 @@ class SudokuApp {
       }
 
       if (this.globalEntries.length === 0) {
-        listEl.innerHTML = `<div class="lb-empty">${b.lbGlobalEmpty}</div>`;
+        const emptyMsg =
+          this.lbGlobalVariant === 'all' ? b.lbGlobalEmptyAll : b.lbGlobalEmpty;
+        listEl.innerHTML = `<div class="lb-empty">${emptyMsg}</div>`;
         return;
       }
 
-      const variantName = b.variants[this.lbGlobalVariant]?.shortName ?? this.lbGlobalVariant;
+      const variantName =
+        this.lbGlobalVariant === 'all'
+          ? b.allModesTag
+          : (b.variants[this.lbGlobalVariant]?.shortName ?? this.lbGlobalVariant);
       this.globalEntries.forEach((entry, idx) => {
         const rank = entry.rank || idx + 1;
         const isMe = entry.player_id !== '' && entry.player_id === this.playerId;
@@ -1698,10 +1884,17 @@ class SudokuApp {
         row.className = `lb-row${rank === 1 ? ' top-1' : ''}${isMe ? ' is-me' : ''}`;
         const clearedTag = formatGamesCleared(lang, entry.games_cleared);
         const safeName = escapeHtml(entry.player_name);
+        const flagCode = entry.country ?? (isMe ? this.countryCode : undefined);
+        const flagCountry = flagCode ? getCountryByCode(flagCode) : null;
+        const flagLabel = flagCountry ? (lang === 'zh' ? flagCountry.nameZh : flagCountry.nameEn) : '';
+        const flagHtml = flagCountry
+          ? `<span class="lb-flag" title="${escapeHtml(flagLabel)}" aria-label="${escapeHtml(flagLabel)}">${renderFlagSvg(flagCountry.code, { className: 'flag-svg flag-svg-lb', width: 18, height: 12 })}</span>`
+          : '';
         row.innerHTML = `
           <div class="lb-rank">#${rank}</div>
           <div class="lb-main">
             <div class="lb-name-row">
+              ${flagHtml}
               <div class="lb-name">${safeName}</div>
               ${isMe ? `<span class="lb-you-badge">${b.lbYouBadge}</span>` : ''}
             </div>
@@ -1716,29 +1909,41 @@ class SudokuApp {
       return;
     }
 
-    const filtered = this.leaderboard.filter((entry) => {
-      if (this.lbFilterVariant !== 'all' && entry.variant !== this.lbFilterVariant) {
-        return false;
-      }
-      return true;
-    });
+    const isAllLocal = this.lbFilterVariant === 'all';
+    const filtered = isAllLocal
+      ? aggregateLeaderboardAllModes(this.leaderboard)
+      : this.leaderboard.filter((entry) => entry.variant === this.lbFilterVariant);
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div class="lb-empty">${b.lbEmpty}</div>`;
+      listEl.innerHTML = `<div class="lb-empty">${isAllLocal ? b.lbEmptyAll : b.lbEmpty}</div>`;
       return;
     }
 
+    const myNameKey = sanitizeNickname(this.nickname, this.settings.language).trim().toLowerCase();
     filtered.forEach((entry, idx) => {
+      const isMe =
+        (entry.playerId && entry.playerId === this.playerId) ||
+        entry.nickname.trim().toLowerCase() === myNameKey;
       const row = document.createElement('div');
-      row.className = `lb-row${idx === 0 ? ' top-1' : ''}`;
-      const variantName = b.variants[entry.variant]?.name ?? entry.variant;
+      row.className = `lb-row${idx === 0 ? ' top-1' : ''}${isMe ? ' is-me' : ''}`;
+      const variantName = isAllLocal
+        ? b.allModesTag
+        : (b.variants[entry.variant]?.name ?? entry.variant);
       const gamesTag = formatGamesCount(lang, entry.gamesPlayed ?? 1);
       const safeName = escapeHtml(entry.nickname);
+      const flagCode = entry.countryCode ?? (isMe ? this.countryCode : undefined);
+      const flagCountry = flagCode ? getCountryByCode(flagCode) : null;
+      const flagLabel = flagCountry ? (lang === 'zh' ? flagCountry.nameZh : flagCountry.nameEn) : '';
+      const flagHtml = flagCountry
+        ? `<span class="lb-flag" title="${escapeHtml(flagLabel)}" aria-label="${escapeHtml(flagLabel)}">${renderFlagSvg(flagCountry.code, { className: 'flag-svg flag-svg-lb', width: 18, height: 12 })}</span>`
+        : '';
       row.innerHTML = `
         <div class="lb-rank">#${idx + 1}</div>
         <div class="lb-main">
           <div class="lb-name-row">
+            ${flagHtml}
             <div class="lb-name">${safeName}</div>
+            ${isMe ? `<span class="lb-you-badge">${b.lbYouBadge}</span>` : ''}
           </div>
           <div class="lb-tags">${variantName} · ${gamesTag}</div>
         </div>
@@ -1797,6 +2002,7 @@ class SudokuApp {
     if (document.activeElement !== nameInput) {
       nameInput.value = this.nickname;
     }
+    this.syncCountryPickerSelection();
     byId<HTMLInputElement>('toggle-music').checked = this.settings.musicEnabled;
     byId<HTMLInputElement>('toggle-sfx').checked = this.settings.sfxEnabled;
     byId<HTMLInputElement>('toggle-autoclear').checked = this.settings.autoClearNotes;
@@ -2037,6 +2243,7 @@ class SudokuApp {
         subScreen: 'title',
         language: this.settings.language,
         score: 0,
+        totalScore: this.getPlayerTotalScore(),
         lives: 3,
         mistakes: 0,
         maxMistakes: 3,
@@ -2055,6 +2262,8 @@ class SudokuApp {
         won: false,
         playerId: this.playerId,
         playerName: this.nickname,
+        playerCountry: this.countryCode,
+        playerFlag: getCountryByCode(this.countryCode).flag,
         player: { row: 0, col: 0 },
       },
       sim: (seconds: number) => {
@@ -2094,6 +2303,7 @@ class SudokuApp {
     s.subScreen = this.currentScreen;
     s.language = this.settings.language;
     s.score = this.liveScore;
+    s.totalScore = this.getPlayerTotalScore();
     s.lives = Math.max(0, this.maxMistakes - this.mistakes);
     s.mistakes = this.mistakes;
     s.maxMistakes = this.maxMistakes;
@@ -2112,6 +2322,8 @@ class SudokuApp {
     s.won = this.won;
     s.playerId = this.playerId;
     s.playerName = this.nickname;
+    s.playerCountry = this.countryCode;
+    s.playerFlag = getCountryByCode(this.countryCode).flag;
     s.player = { row: this.selectedRow, col: this.selectedCol };
   }
 }

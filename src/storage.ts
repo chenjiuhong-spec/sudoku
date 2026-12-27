@@ -1,5 +1,6 @@
 import { loadState, saveState } from '@pillowfort/web-kit/platform';
 import {
+  COUNTRIES,
   DIFFICULTIES,
   DifficultyId,
   FeaturedMode,
@@ -19,12 +20,15 @@ import {
 const KEY_SETTINGS = 'sudoku_settings_v1';
 const KEY_LEADERBOARD = 'sudoku_leaderboard_v2';
 const KEY_NICKNAME = 'sudoku_nickname_v1';
+const KEY_COUNTRY = 'sudoku_country_v2';
 const KEY_BEST_SCORE = 'sudoku_best_score_v2';
 const KEY_PROGRESSION = 'sudoku_progression_v1';
 const KEY_FEATURED_MODE = 'sudoku_featured_mode_v1';
 const LOCAL_LANG_KEY = 'sudoku_lang_v1';
 const LOCAL_PROGRESSION_KEY = 'sudoku_progression_v1';
 const LOCAL_FEATURED_MODE_KEY = 'sudoku_featured_mode';
+const LOCAL_COUNTRY_KEY = 'sudoku_country_v1';
+const LOCAL_COUNTRY_MANUAL_KEY = 'sudoku_country_manual_v1';
 
 export const DEFAULT_FEATURED_MODE: FeaturedMode = {
   variant: 'classic',
@@ -248,10 +252,39 @@ const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
 const LOCAL_DEVICE_DEFAULT_NAME_KEY = 'sudoku_device_default_name_v1';
 const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
 const LEGACY_DEFAULT_NAME = 'PLAYER 1';
-const DEFAULT_NAME_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const MAX_NICKNAME_LEN = 20;
+
+const CUTE_ADJECTIVES_ZH = [
+  '灵动', '聪明', '机智', '软萌', '元气', '闪亮', '星光', '绒毛',
+  '轻盈', '悠闲', '呆萌', '暖心', '奇思', '妙算', '萌趣', '晴空',
+];
+const CUTE_NOUNS_ZH = [
+  '小狐', '柴犬', '企鹅', '熊猫', '仓鼠', '橘猫', '小鹿', '刺猬',
+  '海獭', '考拉', '九宫', '数独', '星格', '方阵', '小兔', '松鼠',
+];
+
+const CUTE_ADJECTIVES_EN = [
+  'Clever', 'Swift', 'Sunny', 'Lucky', 'Cozy', 'Breezy', 'Nimble', 'Minty',
+  'Starry', 'Zippy', 'Fluffy', 'Mellow', 'Witty', 'Peachy', 'Bright', 'Happy',
+];
+const CUTE_NOUNS_EN = [
+  'Fox', 'Panda', 'Otter', 'Cat', 'Owl', 'Bunny', 'Koala', 'Corgi',
+  'Puffin', 'Deer', 'Grid', 'Logic', 'Nine', 'Cube', 'Matrix', 'Solver',
+];
+
+const VALID_COUNTRY_CODES = new Set<string>(COUNTRIES.map((c) => c.code));
 
 let memoryDeviceDefaultName: string | null = null;
 let memoryPlayerId: string | null = null;
+
+function randomUint32(): number {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return arr[0];
+  }
+  return Math.floor(Math.random() * 0xffffffff);
+}
 
 function generatePlayerId(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -294,30 +327,24 @@ export function getOrCreatePlayerId(): string {
   return generated;
 }
 
-function generateUniqueDefaultNickname(): string {
-  const bytes = new Uint8Array(4);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  let suffix = '';
-  for (let i = 0; i < bytes.length; i++) {
-    suffix += DEFAULT_NAME_ALPHABET[bytes[i] % DEFAULT_NAME_ALPHABET.length];
-  }
-  return `Player-${suffix}`;
+export function generateCuteDefaultNickname(lang?: Language): string {
+  const activeLang = lang ?? readCachedLanguage();
+  const adjectives = activeLang === 'zh' ? CUTE_ADJECTIVES_ZH : CUTE_ADJECTIVES_EN;
+  const nouns = activeLang === 'zh' ? CUTE_NOUNS_ZH : CUTE_NOUNS_EN;
+  const adj = adjectives[randomUint32() % adjectives.length];
+  const noun = nouns[randomUint32() % nouns.length];
+  const num = String(1000 + (randomUint32() % 9000));
+  return `${adj}${noun}#${num}`;
 }
 
-export function getOrCreateDefaultNickname(): string {
+export function getOrCreateDefaultNickname(lang?: Language): string {
   if (memoryDeviceDefaultName) {
     return memoryDeviceDefaultName;
   }
   try {
     const stored = window.localStorage.getItem(LOCAL_DEVICE_DEFAULT_NAME_KEY);
     if (typeof stored === 'string' && stored.trim()) {
-      const clean = stored.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 16);
+      const clean = stored.replace(/[^\p{L}\p{N} _#-]/gu, '').trim().slice(0, MAX_NICKNAME_LEN);
       if (clean && clean.toUpperCase() !== LEGACY_DEFAULT_NAME) {
         memoryDeviceDefaultName = clean;
         return clean;
@@ -326,7 +353,7 @@ export function getOrCreateDefaultNickname(): string {
   } catch {
     // Ignore storage access errors in restricted iframes
   }
-  const generated = generateUniqueDefaultNickname();
+  const generated = generateCuteDefaultNickname(lang);
   memoryDeviceDefaultName = generated;
   try {
     window.localStorage.setItem(LOCAL_DEVICE_DEFAULT_NAME_KEY, generated);
@@ -340,16 +367,16 @@ function isLegacyDefaultName(name: string): boolean {
   return name.trim().toUpperCase() === LEGACY_DEFAULT_NAME;
 }
 
-export function readCachedNickname(): string {
+export function readCachedNickname(lang?: Language): string {
   try {
     const val = window.localStorage.getItem(LOCAL_NICKNAME_KEY);
     if (typeof val === 'string' && val.trim() && !isLegacyDefaultName(val)) {
-      return sanitizeNickname(val);
+      return sanitizeNickname(val, lang);
     }
   } catch {
     // Ignore storage access errors in restricted iframes
   }
-  const def = getOrCreateDefaultNickname();
+  const def = getOrCreateDefaultNickname(lang);
   writeCachedNickname(def);
   return def;
 }
@@ -362,11 +389,11 @@ export function writeCachedNickname(name: string): void {
   }
 }
 
-export async function loadNickname(): Promise<string> {
-  const cached = readCachedNickname();
+export async function loadNickname(lang?: Language): Promise<string> {
+  const cached = readCachedNickname(lang);
   const raw = await loadState<string | null>(KEY_NICKNAME, null);
   if (typeof raw === 'string' && raw.trim() && !isLegacyDefaultName(raw)) {
-    const clean = sanitizeNickname(raw);
+    const clean = sanitizeNickname(raw, lang);
     writeCachedNickname(clean);
     return clean;
   }
@@ -381,12 +408,232 @@ export async function saveNickname(name: string): Promise<string> {
   return clean;
 }
 
-export function sanitizeNickname(raw: string): string {
+export function sanitizeNickname(raw: string, lang?: Language): string {
   const cleaned = raw
-    .replace(/[^\p{L}\p{N} _-]/gu, '')
+    .replace(/[^\p{L}\p{N} _#-]/gu, '')
     .trim()
-    .slice(0, 16);
-  return cleaned || getOrCreateDefaultNickname();
+    .slice(0, MAX_NICKNAME_LEN);
+  return cleaned || getOrCreateDefaultNickname(lang);
+}
+
+const TIMEZONE_TO_COUNTRY: Record<string, string> = {
+  // China
+  'Asia/Shanghai': 'CN',
+  'Asia/Chongqing': 'CN',
+  'Asia/Chungking': 'CN',
+  'Asia/Harbin': 'CN',
+  'Asia/Urumqi': 'CN',
+  'Asia/Kashgar': 'CN',
+  'Asia/Beijing': 'CN',
+  'Asia/Macau': 'CN',
+  'Asia/Macao': 'CN',
+  PRC: 'CN',
+  // Hong Kong & Taiwan
+  'Asia/Hong_Kong': 'HK',
+  Hongkong: 'HK',
+  'Asia/Taipei': 'TW',
+  ROC: 'TW',
+  // Japan & South Korea
+  'Asia/Tokyo': 'JP',
+  Japan: 'JP',
+  'Asia/Seoul': 'KR',
+  ROK: 'KR',
+  // Singapore, Malaysia, India
+  'Asia/Singapore': 'SG',
+  Singapore: 'SG',
+  'Asia/Kuala_Lumpur': 'MY',
+  'Asia/Kuching': 'MY',
+  'Asia/Kolkata': 'IN',
+  'Asia/Calcutta': 'IN',
+  // Europe
+  'Europe/London': 'GB',
+  'Europe/Belfast': 'GB',
+  GB: 'GB',
+  'GB-Eire': 'GB',
+  'Europe/Berlin': 'DE',
+  'Europe/Busingen': 'DE',
+  'Europe/Paris': 'FR',
+  'Europe/Madrid': 'ES',
+  'Atlantic/Canary': 'ES',
+  'Africa/Ceuta': 'ES',
+  'Europe/Rome': 'IT',
+  'Europe/Amsterdam': 'NL',
+  'Europe/Stockholm': 'SE',
+  // Canada
+  'America/Toronto': 'CA',
+  'America/Vancouver': 'CA',
+  'America/Montreal': 'CA',
+  'America/Edmonton': 'CA',
+  'America/Winnipeg': 'CA',
+  'America/Halifax': 'CA',
+  'America/St_Johns': 'CA',
+  'America/Regina': 'CA',
+  'America/Moncton': 'CA',
+  'America/Glace_Bay': 'CA',
+  'America/Goose_Bay': 'CA',
+  'America/Yellowknife': 'CA',
+  'America/Whitehorse': 'CA',
+  'America/Iqaluit': 'CA',
+  'America/Dawson': 'CA',
+  'America/Dawson_Creek': 'CA',
+  'America/Fort_Nelson': 'CA',
+  'America/Thunder_Bay': 'CA',
+  'America/Nipigon': 'CA',
+  'America/Rainy_River': 'CA',
+  'America/Atikokan': 'CA',
+  'America/Cambridge_Bay': 'CA',
+  'America/Inuvik': 'CA',
+  'America/Rankin_Inlet': 'CA',
+  'America/Resolute': 'CA',
+  'America/Swift_Current': 'CA',
+  'America/Creston': 'CA',
+  'America/Blanc-Sablon': 'CA',
+  // Australia
+  'Antarctica/Macquarie': 'AU',
+  // Brazil
+  'America/Sao_Paulo': 'BR',
+  'America/Fortaleza': 'BR',
+  'America/Recife': 'BR',
+  'America/Manaus': 'BR',
+  'America/Belem': 'BR',
+  'America/Bahia': 'BR',
+  'America/Araguaina': 'BR',
+  'America/Boa_Vista': 'BR',
+  'America/Campo_Grande': 'BR',
+  'America/Cuiaba': 'BR',
+  'America/Eirunepe': 'BR',
+  'America/Maceio': 'BR',
+  'America/Noronha': 'BR',
+  'America/Porto_Velho': 'BR',
+  'America/Rio_Branco': 'BR',
+  'America/Santarem': 'BR',
+  // United States
+  'America/New_York': 'US',
+  'America/Chicago': 'US',
+  'America/Denver': 'US',
+  'America/Los_Angeles': 'US',
+  'America/Phoenix': 'US',
+  'America/Anchorage': 'US',
+  'America/Detroit': 'US',
+  'America/Boise': 'US',
+  'America/Juneau': 'US',
+  'America/Sitka': 'US',
+  'America/Metlakatla': 'US',
+  'America/Yakutat': 'US',
+  'America/Nome': 'US',
+  'America/Adak': 'US',
+  'America/Menominee': 'US',
+  'Pacific/Honolulu': 'US',
+  HST: 'US',
+  EST5EDT: 'US',
+  CST6CDT: 'US',
+  MST7MDT: 'US',
+  PST8PDT: 'US',
+};
+
+export function mapTimeZoneToCountry(tz: string): string | null {
+  const cleaned = tz.trim();
+  if (!cleaned) return null;
+  if (TIMEZONE_TO_COUNTRY[cleaned]) return TIMEZONE_TO_COUNTRY[cleaned];
+  if (cleaned.startsWith('Australia/')) return 'AU';
+  if (cleaned.startsWith('Canada/')) return 'CA';
+  if (cleaned.startsWith('Brazil/')) return 'BR';
+  if (
+    cleaned.startsWith('US/') ||
+    cleaned.startsWith('America/Indiana/') ||
+    cleaned.startsWith('America/Kentucky/') ||
+    cleaned.startsWith('America/North_Dakota/')
+  ) {
+    return 'US';
+  }
+  return null;
+}
+
+export function detectDefaultCountryCode(timeZoneOverride?: string): string {
+  try {
+    const tz =
+      typeof timeZoneOverride === 'string' && timeZoneOverride.trim()
+        ? timeZoneOverride.trim()
+        : Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const tzCountry = mapTimeZoneToCountry(tz);
+    if (tzCountry && VALID_COUNTRY_CODES.has(tzCountry)) {
+      return tzCountry;
+    }
+  } catch {
+    // Ignore Intl errors in restricted runtimes
+  }
+  return 'UN';
+}
+
+export function sanitizeCountryCode(raw: unknown): string {
+  if (typeof raw === 'string') {
+    const upper = raw.trim().toUpperCase();
+    if (VALID_COUNTRY_CODES.has(upper)) {
+      return upper;
+    }
+  }
+  return detectDefaultCountryCode();
+}
+
+function readManualLocalCountry(): string | null {
+  try {
+    const isManual = window.localStorage.getItem(LOCAL_COUNTRY_MANUAL_KEY) === '1';
+    if (!isManual) return null;
+    const val = window.localStorage.getItem(LOCAL_COUNTRY_KEY);
+    if (val && VALID_COUNTRY_CODES.has(val.trim().toUpperCase())) {
+      return val.trim().toUpperCase();
+    }
+  } catch {
+    // Ignore storage access errors in restricted iframes
+  }
+  return null;
+}
+
+export function readCachedCountry(): string {
+  const manual = readManualLocalCountry();
+  if (manual) return manual;
+  const detected = detectDefaultCountryCode();
+  try {
+    window.localStorage.setItem(LOCAL_COUNTRY_KEY, detected);
+  } catch {
+    // Ignore storage access errors
+  }
+  return detected;
+}
+
+export function writeCachedCountry(code: string, isManual = true): void {
+  const clean = sanitizeCountryCode(code);
+  try {
+    window.localStorage.setItem(LOCAL_COUNTRY_KEY, clean);
+    if (isManual) {
+      window.localStorage.setItem(LOCAL_COUNTRY_MANUAL_KEY, '1');
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
+export async function loadCountry(): Promise<string> {
+  const localManual = readManualLocalCountry();
+  if (localManual) {
+    return localManual;
+  }
+  const remote = await loadState<string | null>(KEY_COUNTRY, null);
+  if (typeof remote === 'string' && VALID_COUNTRY_CODES.has(remote.trim().toUpperCase())) {
+    const clean = remote.trim().toUpperCase();
+    writeCachedCountry(clean, true);
+    return clean;
+  }
+  const detected = detectDefaultCountryCode();
+  writeCachedCountry(detected, false);
+  return detected;
+}
+
+export async function saveCountry(code: string): Promise<string> {
+  const clean = sanitizeCountryCode(code);
+  writeCachedCountry(clean, true);
+  await saveState(KEY_COUNTRY, clean);
+  return clean;
 }
 
 function makeLeaderboardVariantKey(
@@ -416,6 +663,8 @@ export function mergeLeaderboardByVariant(
       const newer = entry.createdAt >= prev.createdAt ? entry : prev;
       byKey.set(key, {
         ...newer,
+        playerId: newer.playerId ?? prev.playerId ?? entry.playerId,
+        countryCode: newer.countryCode ?? prev.countryCode ?? entry.countryCode,
         score: prev.score + entry.score,
         timeSeconds: prev.timeSeconds + entry.timeSeconds,
         mistakes: prev.mistakes + entry.mistakes,
@@ -427,6 +676,81 @@ export function mergeLeaderboardByVariant(
   return Array.from(byKey.values()).sort(
     (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds || b.createdAt - a.createdAt
   );
+}
+
+export function aggregateLeaderboardAllModes(
+  entries: LeaderboardEntry[]
+): LeaderboardEntry[] {
+  const byPlayer = new Map<string, LeaderboardEntry>();
+  for (const entry of entries) {
+    const key = entry.nickname.trim().toLowerCase();
+    const prev = byPlayer.get(key);
+    const entryGames =
+      typeof entry.gamesPlayed === 'number' && Number.isFinite(entry.gamesPlayed) && entry.gamesPlayed > 0
+        ? Math.floor(entry.gamesPlayed)
+        : 1;
+    if (!prev) {
+      byPlayer.set(key, {
+        ...entry,
+        gamesPlayed: entryGames,
+      });
+    } else {
+      const prevGames = prev.gamesPlayed ?? 1;
+      const newer = entry.createdAt >= prev.createdAt ? entry : prev;
+      byPlayer.set(key, {
+        ...newer,
+        playerId: newer.playerId ?? prev.playerId ?? entry.playerId,
+        countryCode: newer.countryCode ?? prev.countryCode ?? entry.countryCode,
+        score: prev.score + entry.score,
+        timeSeconds: prev.timeSeconds + entry.timeSeconds,
+        mistakes: prev.mistakes + entry.mistakes,
+        gamesPlayed: prevGames + entryGames,
+        isSeed: Boolean(prev.isSeed && entry.isSeed),
+      });
+    }
+  }
+  return Array.from(byPlayer.values()).sort(
+    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds || b.createdAt - a.createdAt
+  );
+}
+
+export async function updatePlayerLeaderboardProfile(
+  playerId: string,
+  oldNickname: string,
+  newNickname: string,
+  countryCode: string
+): Promise<LeaderboardEntry[]> {
+  const list = await loadLeaderboard();
+  const oldKey = oldNickname.trim().toLowerCase();
+  const cleanNew = sanitizeNickname(newNickname);
+  const cleanCountry = sanitizeCountryCode(countryCode);
+  let changed = false;
+
+  const updated = list.map((entry) => {
+    const matchesPlayer =
+      (entry.playerId && entry.playerId === playerId) ||
+      entry.nickname.trim().toLowerCase() === oldKey;
+    if (!matchesPlayer) return entry;
+    if (
+      entry.nickname !== cleanNew ||
+      entry.countryCode !== cleanCountry ||
+      entry.playerId !== playerId
+    ) {
+      changed = true;
+      return {
+        ...entry,
+        playerId,
+        nickname: cleanNew,
+        countryCode: cleanCountry,
+      };
+    }
+    return entry;
+  });
+
+  if (!changed) return list;
+  const merged = mergeLeaderboardByVariant(updated).slice(0, 120);
+  await saveState(KEY_LEADERBOARD, merged);
+  return merged;
 }
 
 export async function loadLeaderboard(): Promise<LeaderboardEntry[]> {
@@ -487,6 +811,8 @@ export async function addLeaderboardEntry(
     list[existingIdx] = {
       ...existing,
       nickname: cleanName,
+      playerId: fullEntry.playerId ?? existing.playerId,
+      countryCode: fullEntry.countryCode ?? existing.countryCode,
       size: fullEntry.size,
       difficulty: fullEntry.difficulty,
       score: totalVariantScore,
