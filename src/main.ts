@@ -1,3 +1,4 @@
+import { registerAutoSave } from '@pillowfort/web-kit/platform';
 import { SudokuAudio } from './audio';
 import { BoardCanvas } from './boardCanvas';
 import { FireworksOverlay } from './fireworks';
@@ -12,9 +13,11 @@ import {
   formatFeaturedModeDesc,
   formatGamesCleared,
   formatGamesCount,
+  formatSavedCount,
   formatStage,
   formatStageCompact,
   formatVariantModeTag,
+  formatVariantSavedBadge,
   getBundle,
 } from './i18n';
 import {
@@ -24,8 +27,12 @@ import {
   aggregateLeaderboardAllModes,
   computeCompletionScore,
   computeLiveScore,
+  deleteLocalSavedGame,
   getOrCreateDefaultNickname,
   getOrCreatePlayerId,
+  hasCachedCustomNickname,
+  isLegacyDefaultName,
+  loadAllSavedGames,
   loadBestScore,
   loadCountry,
   loadFeaturedMode,
@@ -34,11 +41,14 @@ import {
   loadProgression,
   loadSettings,
   makeProgressionKey,
+  makeSaveModeKey,
+  readAllLocalSavedGames,
   readCachedCountry,
   readCachedFeaturedMode,
   readCachedLanguage,
   readCachedNickname,
   readCachedProgression,
+  resetDeviceDefaultNickname,
   sanitizeCountryCode,
   sanitizeNickname,
   saveCountry,
@@ -47,6 +57,7 @@ import {
   saveProgression,
   saveSettings,
   updatePlayerLeaderboardProfile,
+  writeLocalSavedGame,
 } from './storage';
 import { generatePuzzle } from './sudoku/generator';
 import {
@@ -58,6 +69,20 @@ import {
   isActiveCell,
 } from './sudoku/rules';
 import {
+  ACHIEVEMENTS,
+  applyVictoryRewards,
+  getAchievementDef,
+  getStreakBonusPercent,
+  getUnlockedAchievementIds,
+  isDailyWinClaimedToday,
+  loadRewards,
+  mergeRewardsStates,
+  readCachedRewards,
+  resetWinStreak,
+  saveRewards,
+} from './rewards';
+import {
+  AchievementId,
   COUNTRIES,
   DIFFICULTIES,
   DifficultyId,
@@ -72,6 +97,8 @@ import {
   LeaderboardTab,
   MoveRecord,
   PuzzleData,
+  RewardsState,
+  SavedGameState,
   ScoreBreakdown,
   ScreenId,
   VARIANTS,
@@ -111,11 +138,19 @@ class SudokuApp {
   private leaderboard: LeaderboardEntry[] = [];
   private bestScore = 0;
   private playerId = getOrCreatePlayerId();
+  private hadCachedNicknameAtBoot = hasCachedCustomNickname();
+  private initialBootLanguage: Language = this.settings.language;
   private nickname = readCachedNickname(this.settings.language);
   private countryCode = readCachedCountry();
   private progression: DifficultyProgression = readCachedProgression();
   private featuredMode: FeaturedMode = readCachedFeaturedMode();
   private featuredModeTouched = false;
+  private savedGames = new Map<string, SavedGameState>();
+  private pendingResumeChoice: SavedGameState | null = null;
+  private rewards: RewardsState = readCachedRewards();
+  private toastQueue: AchievementId[] = [];
+  private toastTimer: number | null = null;
+  private activeToastId: AchievementId | null = null;
 
   // Navigation state
   private currentScreen: ScreenId = 'title';
@@ -169,6 +204,9 @@ class SudokuApp {
   private modalPause: HTMLElement;
   private modalSettings: HTMLElement;
   private modalResult: HTMLElement;
+  private modalSaves: HTMLElement;
+  private modalResumeChoice: HTMLElement;
+  private modalRewards: HTMLElement;
   private boardWrap: HTMLElement;
 
   constructor() {
@@ -183,7 +221,15 @@ class SudokuApp {
     this.modalPause = byId('modal-pause');
     this.modalSettings = byId('modal-settings');
     this.modalResult = byId('modal-result');
+    this.modalSaves = byId('modal-saves');
+    this.modalResumeChoice = byId('modal-resume-choice');
+    this.modalRewards = byId('modal-rewards');
     this.boardWrap = byId('board-wrap');
+
+    // Hydrate local mid-game saves synchronously so Home UI renders immediately
+    for (const save of readAllLocalSavedGames()) {
+      this.savedGames.set(save.modeKey, save);
+    }
 
     const canvas = byId<HTMLCanvasElement>('sudoku-canvas');
     this.boardCanvas = new BoardCanvas(
@@ -206,30 +252,54 @@ class SudokuApp {
   }
 
   private async hydrate(): Promise<void> {
-    const [settings, lb, nick, country, prog, featured] = await Promise.all([
+    const [settings, lb, country, prog, featured, remoteSaves, loadedRewards] = await Promise.all([
       loadSettings(),
       loadLeaderboard(),
-      loadNickname(this.settings.language),
       loadCountry(),
       loadProgression(),
       loadFeaturedMode(),
+      loadAllSavedGames(),
+      loadRewards(),
     ]);
     this.settings = settings;
+    if (!this.hadCachedNicknameAtBoot && settings.language !== this.initialBootLanguage) {
+      resetDeviceDefaultNickname(settings.language);
+    }
+    const nick = await loadNickname(settings.language);
     this.leaderboard = lb;
-    this.bestScore = lb.reduce((m, e) => Math.max(m, e.score), 0);
     this.nickname = nick;
     this.countryCode = country;
+    const legacyEntry = lb.find(
+      (e) => e.playerId === this.playerId && isLegacyDefaultName(e.nickname)
+    );
+    if (legacyEntry && legacyEntry.nickname !== nick) {
+      this.leaderboard = await updatePlayerLeaderboardProfile(
+        this.playerId,
+        legacyEntry.nickname,
+        nick,
+        country
+      );
+    }
+    this.bestScore = this.leaderboard.reduce((m, e) => Math.max(m, e.score), 0);
     for (const [k, v] of Object.entries(prog)) {
       this.progression[k] = Math.max(this.progression[k] ?? 0, v);
     }
     if (!this.featuredModeTouched) {
       this.featuredMode = featured;
     }
+    for (const save of remoteSaves) {
+      const existing = this.savedGames.get(save.modeKey);
+      if (!existing || save.updatedAt > existing.updatedAt) {
+        this.savedGames.set(save.modeKey, save);
+      }
+    }
+    this.rewards = mergeRewardsStates(this.rewards, loadedRewards);
 
     this.audio.applySettings(this.settings);
     this.applyLanguage();
     this.syncSettingsUI();
     this.syncHomeProfileBar();
+    this.syncRewardsUI();
     this.renderLeaderboard();
     this.syncWindowState();
   }
@@ -278,6 +348,190 @@ class SudokuApp {
     );
   }
 
+  private syncRewardsUI(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const streak = this.rewards.currentStreak;
+    const dailyClaimed = isDailyWinClaimedToday(this.rewards);
+    const unlockedCount = getUnlockedAchievementIds(this.rewards).length;
+    const totalAchievements = ACHIEVEMENTS.length;
+
+    const streakBtn = byId('btn-home-streak');
+    streakBtn.classList.toggle('active-streak', streak > 0);
+    byId('home-streak-text').textContent = `${b.streakPillPrefix} ${streak}`;
+    streakBtn.setAttribute('aria-label', `${b.rewardsSummaryStreak}: ${streak}`);
+
+    const dailyBtn = byId('btn-home-daily');
+    dailyBtn.classList.toggle('available', !dailyClaimed);
+    dailyBtn.classList.toggle('claimed', dailyClaimed);
+    byId('home-daily-icon').textContent = dailyClaimed ? '✓' : '☀️';
+    byId('home-daily-text').textContent = dailyClaimed ? b.dailyClaimedPill : b.dailyAvailablePill;
+    dailyBtn.setAttribute(
+      'aria-label',
+      `${b.rewardsSummaryDaily}: ${dailyClaimed ? b.rewardsDailyClaimed : b.rewardsDailyAvailable}`
+    );
+
+    const rewardsBtn = byId('btn-home-rewards');
+    byId('home-rewards-text').textContent = `${b.rewardsBtnLabel} ${unlockedCount}/${totalAchievements}`;
+    rewardsBtn.setAttribute(
+      'aria-label',
+      `${b.rewardsModalTitle} (${unlockedCount}/${totalAchievements})`
+    );
+  }
+
+  private openRewardsModal(): void {
+    this.renderRewardsModal();
+    this.modalRewards.classList.remove('hidden');
+  }
+
+  private renderRewardsModal(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const streak = this.rewards.currentStreak;
+    const bestStreak = this.rewards.bestStreak;
+    const nextPct = getStreakBonusPercent(streak + 1);
+    const dailyClaimed = isDailyWinClaimedToday(this.rewards);
+    const unlockedIds = getUnlockedAchievementIds(this.rewards);
+
+    byId('rewards-modal-title').textContent = b.rewardsModalTitle;
+    byId('rewards-modal-sub').textContent = b.rewardsModalSub;
+    byId('rewards-rules-heading').textContent = b.rewardsRulesHeading;
+    byId('rewards-achievements-heading').textContent = b.achievementsHeading;
+    byId('rewards-achievements-count').textContent = `${unlockedIds.length}/${ACHIEVEMENTS.length}`;
+    byId('btn-rewards-done').textContent = b.done;
+
+    const streakNextText =
+      lang === 'zh'
+        ? `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextPct}%`
+        : `${b.rewardsSummaryBest} ${bestStreak} · Next +${nextPct}%`;
+
+    byId('rewards-summary-grid').innerHTML = `
+      <div class="rewards-stat-card${streak > 0 ? ' streak-hot' : ''}">
+        <span class="rewards-stat-label">${escapeHtml(b.rewardsSummaryStreak)}</span>
+        <span class="rewards-stat-value">🔥 ${streak}</span>
+        <span class="rewards-stat-sub">${escapeHtml(streakNextText)}</span>
+      </div>
+      <div class="rewards-stat-card ${dailyClaimed ? 'daily-done' : 'daily-ready'}">
+        <span class="rewards-stat-label">${escapeHtml(b.rewardsSummaryDaily)}</span>
+        <span class="rewards-stat-value">${dailyClaimed ? '✓ ' : '☀️ '}${escapeHtml(
+          dailyClaimed ? b.rewardsDailyClaimed : b.rewardsDailyAvailable
+        )}</span>
+        <span class="rewards-stat-sub">${escapeHtml(b.ruleDailyDesc)}</span>
+      </div>
+    `;
+
+    byId('rewards-rules-list').innerHTML = `
+      <div class="reward-rule-row">
+        <div class="reward-rule-copy">
+          <div class="reward-rule-title">${escapeHtml(b.rulePerfectTitle)}</div>
+          <div class="reward-rule-desc">${escapeHtml(b.rulePerfectDesc)}</div>
+        </div>
+        <span class="reward-rule-badge">${escapeHtml(b.rulePerfectBadge)}</span>
+      </div>
+      <div class="reward-rule-row">
+        <div class="reward-rule-copy">
+          <div class="reward-rule-title">${escapeHtml(b.ruleStreakTitle)}</div>
+          <div class="reward-rule-desc">${escapeHtml(b.ruleStreakDesc)}</div>
+        </div>
+        <span class="reward-rule-badge">${escapeHtml(b.ruleStreakBadge)}</span>
+      </div>
+      <div class="reward-rule-row">
+        <div class="reward-rule-copy">
+          <div class="reward-rule-title">${escapeHtml(b.ruleDailyTitle)}</div>
+          <div class="reward-rule-desc">${escapeHtml(b.ruleDailyDesc)}</div>
+        </div>
+        <span class="reward-rule-badge">${escapeHtml(b.ruleDailyBadge)}</span>
+      </div>
+    `;
+
+    const listEl = byId('rewards-achievements-list');
+    listEl.innerHTML = '';
+    for (const def of ACHIEVEMENTS) {
+      const unlocked = Boolean(this.rewards.unlockedAchievements[def.id]);
+      const text = b.achievements[def.id];
+      let progressNote = '';
+      if (!unlocked) {
+        if (def.id === 'streak_master') {
+          progressNote = ` (${Math.min(3, this.rewards.bestStreak)}/3)`;
+        } else if (def.id === 'versatile_player') {
+          progressNote = ` (${Math.min(3, this.rewards.clearedVariants.length)}/3)`;
+        }
+      }
+      const row = document.createElement('div');
+      row.className = `achievement-row ${unlocked ? 'unlocked' : 'locked'}`;
+      row.innerHTML = `
+        <div class="achievement-icon" aria-hidden="true">${def.iconSvg}</div>
+        <div class="achievement-body">
+          <div class="achievement-title">${escapeHtml(text.title)}</div>
+          <div class="achievement-desc">${escapeHtml(text.desc)}${escapeHtml(progressNote)}</div>
+        </div>
+        <div class="achievement-meta">
+          <span class="achievement-pts">+${def.bonusPoints} ${escapeHtml(b.ptsUnit)}</span>
+          <span class="achievement-status">${escapeHtml(
+            unlocked ? `✓ ${b.achievementUnlockedTag}` : b.achievementLockedTag
+          )}</span>
+        </div>
+      `;
+      listEl.appendChild(row);
+    }
+  }
+
+  private enqueueAchievementToasts(ids: AchievementId[]): void {
+    if (ids.length === 0) return;
+    this.toastQueue.push(...ids);
+    if (!this.activeToastId) {
+      this.showNextAchievementToast();
+    }
+  }
+
+  private renderActiveToast(): void {
+    const toastEl = byId('achievement-toast');
+    if (!this.activeToastId) {
+      toastEl.classList.add('hidden');
+      return;
+    }
+    const b = getBundle(this.settings.language);
+    const def = getAchievementDef(this.activeToastId);
+    const text = b.achievements[this.activeToastId];
+    byId('achievement-toast-icon').innerHTML = def.iconSvg;
+    byId('achievement-toast-kicker').textContent = b.achievementToastTitle;
+    byId('achievement-toast-title').textContent = text.title;
+    byId('achievement-toast-pts').textContent = `+${def.bonusPoints} ${b.ptsUnit}`;
+    toastEl.classList.remove('hidden');
+  }
+
+  private showNextAchievementToast(): void {
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+      this.toastTimer = null;
+    }
+    const next = this.toastQueue.shift() ?? null;
+    this.activeToastId = next;
+    const toastEl = byId('achievement-toast');
+    if (!next) {
+      toastEl.classList.add('hidden');
+      return;
+    }
+    // Restart slide-down animation cleanly for consecutive toasts
+    toastEl.classList.add('hidden');
+    void toastEl.offsetWidth;
+    this.renderActiveToast();
+    this.toastTimer = window.setTimeout(() => {
+      this.toastTimer = null;
+      this.showNextAchievementToast();
+    }, 3200);
+  }
+
+  private resetStreakOnFail(): void {
+    const next = resetWinStreak(this.rewards);
+    if (next !== this.rewards) {
+      this.rewards = next;
+      void saveRewards(this.rewards);
+      this.syncRewardsUI();
+      this.syncWindowState();
+    }
+  }
+
   private buildCountryPicker(): void {
     const lang = this.settings.language;
     const grid = byId('country-picker-grid');
@@ -288,11 +542,11 @@ class SudokuApp {
       btn.className = `country-btn${c.code === this.countryCode ? ' active' : ''}`;
       btn.dataset.country = c.code;
       const label = lang === 'zh' ? c.nameZh : c.nameEn;
-      btn.innerHTML = renderFlagSvg(c.code, {
+      btn.innerHTML = `${renderFlagSvg(c.code, {
         className: 'flag-svg flag-svg-picker',
         width: 24,
         height: 16,
-      });
+      })}<span class="country-btn-name">${escapeHtml(label)}</span>`;
       btn.title = label;
       btn.setAttribute('aria-label', label);
       btn.setAttribute('role', 'radio');
@@ -376,9 +630,12 @@ class SudokuApp {
 
     // Home header & banner
     this.syncHomeProfileBar();
+    this.syncRewardsUI();
     byId('brand-title').textContent = b.appTitle;
     byId('brand-sub').textContent = b.appSubtitle;
     byId('btn-home-lb-label').textContent = b.leaderboard;
+    byId('btn-home-leaderboard').title = b.leaderboard;
+    byId('btn-home-leaderboard').setAttribute('aria-label', b.leaderboard);
     byId('btn-home-sound').title = b.toggleSound;
     byId('btn-home-settings').title = b.settings;
     byId('btn-home-settings').setAttribute('aria-label', b.settings);
@@ -439,10 +696,34 @@ class SudokuApp {
     byId('btn-result-lb').textContent = b.viewLeaderboard;
     byId('btn-result-menu').textContent = b.mainMenu;
 
+    // Saved games & Resume choice modals
+    byId('continue-heading').textContent = b.continueSectionTitle;
+    byId('saves-modal-title').textContent = b.savedGamesModalTitle;
+    byId('saves-modal-sub').textContent = b.savedGamesModalSub;
+    byId('btn-saves-done').textContent = b.close;
+    byId('resume-choice-title').textContent = b.resumeChoiceTitle;
+    byId('resume-choice-desc').textContent = b.resumeChoiceDesc;
+    byId('btn-resume-choice-continue').textContent = b.continueSavedGame;
+    byId('btn-resume-choice-new').textContent = b.startNewGameChoice;
+    byId('btn-resume-choice-cancel').textContent = b.cancel;
+
     // Rebuild dynamic menus & views
+    this.renderContinueSection();
     this.buildStaticMenus();
     this.updateDifficultyHeader();
     this.renderLeaderboard();
+    if (!this.modalSaves.classList.contains('hidden')) {
+      this.renderSavesModalList();
+    }
+    if (!this.modalRewards.classList.contains('hidden')) {
+      this.renderRewardsModal();
+    }
+    if (this.activeToastId) {
+      this.renderActiveToast();
+    }
+    if (!this.modalResumeChoice.classList.contains('hidden') && this.pendingResumeChoice) {
+      this.renderResumeChoicePreview(this.pendingResumeChoice);
+    }
     if (this.puzzle) {
       this.syncVariantLegend();
       this.syncPlayingHUD();
@@ -460,14 +741,206 @@ class SudokuApp {
     }
   }
 
+  private getSortedSavedGames(): SavedGameState[] {
+    return Array.from(this.savedGames.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+  }
+
+  private getSavedGame(
+    variant: VariantId,
+    size: GridSize,
+    difficulty: DifficultyId
+  ): SavedGameState | undefined {
+    return this.savedGames.get(makeSaveModeKey(variant, size, difficulty));
+  }
+
+  private formatSaveTitle(save: SavedGameState): string {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const modeTag = formatVariantModeTag(lang, save.variant, save.size);
+    const diffName = b.difficulties[save.difficulty].name;
+    const stageTag = formatStageCompact(lang, save.puzzle.stage);
+    return `${modeTag} · ${diffName} ${stageTag}`;
+  }
+
+  private getTrashIconSvg(): string {
+    return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <polyline points="3 6 5 6 21 6"></polyline>
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+      <path d="M10 11v6"></path>
+      <path d="M14 11v6"></path>
+      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+    </svg>`;
+  }
+
+  private renderContinueSection(): void {
+    const section = byId('continue-section');
+    const slot = byId('continue-card-slot');
+    const allBtn = byId('btn-all-saves');
+    const saves = this.getSortedSavedGames();
+
+    if (saves.length === 0) {
+      section.classList.add('hidden');
+      slot.innerHTML = '';
+      allBtn.classList.add('hidden');
+      return;
+    }
+
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const latest = saves[0];
+    const title = this.formatSaveTitle(latest);
+    const metaText = `${latest.progressPercent}% · ${formatTime(latest.elapsedSeconds)}`;
+
+    section.classList.remove('hidden');
+    byId('continue-heading').textContent = b.continueSectionTitle;
+    if (saves.length > 1) {
+      allBtn.textContent = formatSavedCount(lang, saves.length);
+      allBtn.classList.remove('hidden');
+    } else {
+      allBtn.classList.add('hidden');
+    }
+
+    slot.innerHTML = '';
+    const card = document.createElement('div');
+    card.className = 'continue-card';
+    card.dataset.modeKey = latest.modeKey;
+    card.innerHTML = `
+      <div class="continue-card-icon" aria-hidden="true">${this.getVariantSvg(latest.variant)}</div>
+      <div class="continue-card-body">
+        <div class="continue-card-title">${escapeHtml(title)}</div>
+        <div class="continue-card-meta-row">
+          <div class="save-progress-track" aria-hidden="true">
+            <div class="save-progress-fill" style="width:${latest.progressPercent}%"></div>
+          </div>
+          <span class="save-meta-text">${escapeHtml(metaText)}</span>
+        </div>
+      </div>
+      <div class="continue-card-actions">
+        <button class="continue-cta" type="button">${escapeHtml(b.continueBtn)}</button>
+        <button class="save-delete-btn continue-delete-btn" type="button" aria-label="${escapeHtml(b.deleteSaveLabel)}" title="${escapeHtml(b.deleteSaveLabel)}">
+          ${this.getTrashIconSvg()}
+        </button>
+      </div>
+    `;
+    const launchResume = () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.resumeGameFromSave(latest);
+    };
+    card.addEventListener('click', launchResume);
+    card.querySelector('.continue-cta')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      launchResume();
+    });
+    card.querySelector('.continue-delete-btn')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.unlockAudio();
+      this.audio.play('erase');
+      this.deleteSavedGame(latest.modeKey);
+    });
+    slot.appendChild(card);
+  }
+
+  private openSavesModal(): void {
+    this.renderSavesModalList();
+    this.modalSaves.classList.remove('hidden');
+  }
+
+  private renderSavesModalList(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const listEl = byId('saves-list');
+    const saves = this.getSortedSavedGames();
+    listEl.innerHTML = '';
+
+    if (saves.length === 0) {
+      listEl.innerHTML = `<div class="lb-empty">${escapeHtml(b.savedGamesEmpty)}</div>`;
+      return;
+    }
+
+    for (const save of saves) {
+      const row = document.createElement('div');
+      row.className = 'save-row';
+      row.dataset.modeKey = save.modeKey;
+      const title = this.formatSaveTitle(save);
+      const metaText = `${save.progressPercent}% · ${formatTime(save.elapsedSeconds)}`;
+
+      row.innerHTML = `
+        <div class="continue-card-icon" aria-hidden="true">${this.getVariantSvg(save.variant)}</div>
+        <button class="save-row-main" type="button">
+          <span class="save-row-title">${escapeHtml(title)}</span>
+          <span class="continue-card-meta-row">
+            <span class="save-progress-track" aria-hidden="true">
+              <span class="save-progress-fill" style="width:${save.progressPercent}%"></span>
+            </span>
+            <span class="save-meta-text">${escapeHtml(metaText)}</span>
+          </span>
+        </button>
+        <div class="save-row-actions">
+          <button class="save-row-resume-btn" type="button">${escapeHtml(b.continueBtn)}</button>
+          <button class="save-delete-btn" type="button" aria-label="${escapeHtml(b.deleteSaveLabel)}" title="${escapeHtml(b.deleteSaveLabel)}">
+            ${this.getTrashIconSvg()}
+          </button>
+        </div>
+      `;
+
+      const doResume = () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.modalSaves.classList.add('hidden');
+        this.resumeGameFromSave(save);
+      };
+      row.querySelector('.save-row-main')?.addEventListener('click', doResume);
+      row.querySelector('.save-row-resume-btn')?.addEventListener('click', doResume);
+      row.querySelector('.save-delete-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audio.play('erase');
+        this.deleteSavedGame(save.modeKey);
+        this.renderSavesModalList();
+        if (this.savedGames.size === 0) {
+          this.modalSaves.classList.add('hidden');
+        }
+      });
+
+      listEl.appendChild(row);
+    }
+  }
+
+  private renderResumeChoicePreview(save: SavedGameState): void {
+    const title = this.formatSaveTitle(save);
+    const metaText = `${save.progressPercent}% · ${formatTime(save.elapsedSeconds)}`;
+    byId('resume-choice-preview').innerHTML = `
+      <div class="resume-choice-mode">${escapeHtml(title)}</div>
+      <div class="continue-card-meta-row">
+        <div class="save-progress-track" aria-hidden="true">
+          <div class="save-progress-fill" style="width:${save.progressPercent}%"></div>
+        </div>
+        <span class="save-meta-text">${escapeHtml(metaText)}</span>
+      </div>
+    `;
+  }
+
+  private openResumeChoiceModal(save: SavedGameState): void {
+    this.pendingResumeChoice = save;
+    this.renderResumeChoicePreview(save);
+    this.modalResumeChoice.classList.remove('hidden');
+  }
+
   private buildStaticMenus(): void {
-    const b = getBundle(this.settings.language);
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const allSaves = this.getSortedSavedGames();
 
     // Layer 1: Variant cards
     const variantGrid = byId('variant-grid');
     variantGrid.innerHTML = '';
     for (const v of VARIANTS) {
       const vt = b.variants[v.id];
+      const variantSaves = allSaves.filter((s) => s.variant === v.id);
+      const savePillHtml =
+        variantSaves.length > 0
+          ? `<div class="card-continue-pill"><span class="card-continue-dot" aria-hidden="true"></span><span>${escapeHtml(formatVariantSavedBadge(lang, variantSaves.length, variantSaves[0].progressPercent))}</span></div>`
+          : '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'select-card';
@@ -480,6 +953,7 @@ class SudokuApp {
             <span class="card-badge">${v.scoreMultiplier.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}×</span>
           </div>
           <div class="card-sub">${vt.tagline}</div>
+          ${savePillHtml}
         </div>
         <svg class="card-chevron" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
       `;
@@ -503,6 +977,11 @@ class SudokuApp {
     sizeGrid.innerHTML = '';
     for (const g of GRID_SIZES) {
       const st = b.sizes[g.size];
+      const sizeSaves = allSaves.filter((s) => s.variant === 'classic' && s.size === g.size);
+      const sizePillHtml =
+        sizeSaves.length > 0
+          ? `<div class="card-continue-pill"><span class="card-continue-dot" aria-hidden="true"></span><span>${escapeHtml(formatVariantSavedBadge(lang, sizeSaves.length, sizeSaves[0].progressPercent))}</span></div>`
+          : '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'select-card';
@@ -517,6 +996,7 @@ class SudokuApp {
             <span class="card-badge">${g.scoreMultiplier}×</span>
           </div>
           <div class="card-sub">${st.sub}</div>
+          ${sizePillHtml}
         </div>
       `;
       btn.addEventListener('click', () => {
@@ -545,6 +1025,10 @@ class SudokuApp {
       const dt = b.difficulties[d.id];
       const progKey = makeProgressionKey(this.selectedVariant, activeSize, d.id);
       const nextStage = (this.progression[progKey] ?? 0) + 1;
+      const existingSave = this.getSavedGame(this.selectedVariant, activeSize, d.id);
+      const savePillHtml = existingSave
+        ? `<div class="card-continue-pill"><span class="card-continue-dot" aria-hidden="true"></span><span>${escapeHtml(`${b.continueBadge} · ${existingSave.progressPercent}% · ${formatTime(existingSave.elapsedSeconds)}`)}</span></div>`
+        : '';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'select-card';
@@ -557,11 +1041,12 @@ class SudokuApp {
           <div class="card-title-row">
             <span class="card-title">${dt.name}</span>
             <span class="card-badge-group">
-              <span class="stage-pill">${formatStage(lang, nextStage)}</span>
+              <span class="stage-pill">${formatStage(lang, existingSave ? existingSave.puzzle.stage : nextStage)}</span>
               <span class="card-badge badge-${d.id}">${dt.pointsBadge}</span>
             </span>
           </div>
           <div class="card-sub">${dt.tagline}</div>
+          ${savePillHtml}
         </div>
         <svg class="card-chevron" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
       `;
@@ -569,7 +1054,12 @@ class SudokuApp {
         this.unlockAudio();
         this.audio.play('btn');
         this.selectedDifficulty = d.id;
-        this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+        const saved = this.getSavedGame(this.selectedVariant, activeSize, d.id);
+        if (saved) {
+          this.openResumeChoiceModal(saved);
+        } else {
+          this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+        }
       });
       diffGrid.appendChild(btn);
     }
@@ -772,13 +1262,60 @@ class SudokuApp {
       this.selectedVariant = variant;
       this.selectedSize = size;
       this.selectedDifficulty = difficulty;
-      this.startNewGame(variant, size, difficulty);
+      const existing = this.getSavedGame(variant, size, difficulty);
+      if (existing) {
+        this.openResumeChoiceModal(existing);
+      } else {
+        this.startNewGame(variant, size, difficulty);
+      }
     };
     byId('btn-quick-play').addEventListener('click', (e) => {
       e.stopPropagation();
       launchQuickPlay();
     });
     byId('quick-play-banner').addEventListener('click', launchQuickPlay);
+
+    byId('btn-all-saves').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.openSavesModal();
+    });
+
+    const closeSavesModal = () => {
+      this.audio.play('btn');
+      this.modalSaves.classList.add('hidden');
+    };
+    byId('btn-saves-close').addEventListener('click', closeSavesModal);
+    byId('btn-saves-done').addEventListener('click', closeSavesModal);
+
+    byId('btn-resume-choice-continue').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      const save = this.pendingResumeChoice;
+      this.pendingResumeChoice = null;
+      this.modalResumeChoice.classList.add('hidden');
+      if (save) {
+        this.resumeGameFromSave(save);
+      }
+    });
+    byId('btn-resume-choice-new').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      const save = this.pendingResumeChoice;
+      this.pendingResumeChoice = null;
+      this.modalResumeChoice.classList.add('hidden');
+      if (save) {
+        this.deleteSavedGame(save.modeKey);
+        this.startNewGame(save.variant, save.size, save.difficulty);
+      } else {
+        this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+      }
+    });
+    byId('btn-resume-choice-cancel').addEventListener('click', () => {
+      this.audio.play('btn');
+      this.pendingResumeChoice = null;
+      this.modalResumeChoice.classList.add('hidden');
+    });
 
     byId('btn-home-profile').addEventListener('click', () => {
       this.unlockAudio();
@@ -791,6 +1328,22 @@ class SudokuApp {
       this.audio.play('btn');
       this.openLeaderboard('title', { tab: 'global', mode: 'all' });
     });
+
+    const openRewards = () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.openRewardsModal();
+    };
+    byId('btn-home-streak').addEventListener('click', openRewards);
+    byId('btn-home-daily').addEventListener('click', openRewards);
+    byId('btn-home-rewards').addEventListener('click', openRewards);
+
+    const closeRewards = () => {
+      this.audio.play('btn');
+      this.modalRewards.classList.add('hidden');
+    };
+    byId('btn-rewards-close').addEventListener('click', closeRewards);
+    byId('btn-rewards-done').addEventListener('click', closeRewards);
 
     byId('btn-home-leaderboard').addEventListener('click', () => {
       this.unlockAudio();
@@ -848,6 +1401,7 @@ class SudokuApp {
     // Gameplay topbar
     byId('btn-play-back').addEventListener('click', () => {
       this.audio.play('btn');
+      this.saveCurrentGame();
       this.closeAllModals();
       this.paused = false;
       this.showScreen('title');
@@ -900,6 +1454,7 @@ class SudokuApp {
     });
     byId('btn-pause-menu').addEventListener('click', () => {
       this.audio.play('btn');
+      this.saveCurrentGame();
       this.closeAllModals();
       this.paused = false;
       this.showScreen('title');
@@ -914,7 +1469,7 @@ class SudokuApp {
       if (normalizeInput) {
         playerNameInput.value = cleaned;
       }
-      void saveNickname(cleaned);
+      void saveNickname(cleaned, this.settings.language);
       if (prevName !== cleaned) {
         void updatePlayerLeaderboardProfile(
           this.playerId,
@@ -987,6 +1542,7 @@ class SudokuApp {
       this.paused = false;
       this.modalResult.classList.add('hidden');
       this.syncPlayingHUD();
+      this.saveCurrentGame();
     });
     byId('btn-result-again').addEventListener('click', () => {
       this.audio.play('btn');
@@ -1003,6 +1559,24 @@ class SudokuApp {
       this.closeAllModals();
       this.showScreen('title');
     });
+
+    // Auto-save on page hide, close, tab switch, and periodic platform hook
+    window.addEventListener('pagehide', () => this.saveCurrentGame());
+    window.addEventListener('beforeunload', () => this.saveCurrentGame());
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        this.saveCurrentGame();
+      }
+    });
+    registerAutoSave(
+      () => {
+        if (this.currentScreen === 'playing' && this.puzzle && !this.won && !this.gameOver) {
+          this.saveCurrentGame();
+        }
+        return {};
+      },
+      { intervalMs: 15000 }
+    );
 
     window.addEventListener('keydown', (ev) => this.handleKeyDown(ev));
     window.addEventListener('resize', () => {
@@ -1025,7 +1599,13 @@ class SudokuApp {
       if (key === 'gameover') continue;
       this.screens[key].classList.toggle('active', key === screen);
     }
-    if (screen === 'playing') {
+    if (screen === 'title' || screen === 'size' || screen === 'difficulty') {
+      this.renderContinueSection();
+      this.buildStaticMenus();
+      if (screen === 'difficulty') {
+        this.updateDifficultyHeader();
+      }
+    } else if (screen === 'playing') {
       requestAnimationFrame(() => this.resizeBoard());
     }
     this.syncWindowState();
@@ -1105,6 +1685,151 @@ class SudokuApp {
     this.renderDifficultyCards();
   }
 
+  private buildCurrentSaveSnapshot(): SavedGameState | null {
+    if (this.currentScreen !== 'playing' || !this.puzzle || this.won || this.gameOver) return null;
+    const { variant, size, difficulty, totalBlanks } = this.puzzle;
+    const modeKey = makeSaveModeKey(variant, size, difficulty);
+    const filledCount = this.countCorrectFilled();
+    if (filledCount >= totalBlanks) return null;
+    const progressPercent = Math.min(
+      99,
+      Math.max(0, Math.round((filledCount / Math.max(1, totalBlanks)) * 100))
+    );
+
+    return {
+      version: 1,
+      modeKey,
+      variant,
+      size,
+      difficulty,
+      stage: this.puzzle.stage,
+      puzzle: this.puzzle,
+      board: this.values.map((r) => r.slice()),
+      notes: this.notes.map((row) => row.map((cell) => Array.from(cell))),
+      wrongMask: this.wrongMask.map((r) => r.slice()),
+      history: this.history.slice(-200),
+      elapsedSeconds: Math.round(this.elapsedSeconds * 100) / 100,
+      mistakes: this.mistakes,
+      maxMistakes: this.maxMistakes,
+      hintsLeft: this.hintsLeft,
+      hintsUsed: this.hintsUsed,
+      selectedRow: this.selectedRow,
+      selectedCol: this.selectedCol,
+      completedUnits: Array.from(this.completedUnits),
+      filledCount,
+      totalBlanks,
+      progressPercent,
+      updatedAt: Date.now(),
+    };
+  }
+
+  private saveCurrentGame(): void {
+    const snap = this.buildCurrentSaveSnapshot();
+    if (!snap) return;
+    this.savedGames.set(snap.modeKey, snap);
+    writeLocalSavedGame(snap);
+    this.syncWindowState();
+  }
+
+  private deleteSavedGame(modeKey: string, opts?: { won?: boolean }): void {
+    const existing = this.savedGames.get(modeKey);
+    if (existing && !opts?.won) {
+      if (existing.filledCount > 0 || existing.mistakes > 0) {
+        this.resetStreakOnFail();
+      }
+      const progKey = makeProgressionKey(
+        existing.variant,
+        existing.size,
+        existing.difficulty
+      );
+      const savedStage = existing.puzzle.stage ?? existing.stage ?? 1;
+      if ((this.progression[progKey] ?? 0) === savedStage) {
+        this.progression[progKey] = Math.max(0, savedStage - 1);
+        void saveProgression(this.progression);
+      }
+    }
+    if (
+      this.currentScreen !== 'playing' &&
+      this.puzzle &&
+      makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty) === modeKey
+    ) {
+      this.puzzle = null;
+    }
+    this.savedGames.delete(modeKey);
+    deleteLocalSavedGame(modeKey);
+    this.renderContinueSection();
+    this.buildStaticMenus();
+    this.syncWindowState();
+  }
+
+  private resumeGameFromSave(save: SavedGameState): void {
+    const vCfg = getVariantConfig(save.variant);
+    this.selectedVariant = save.variant;
+    this.selectedSize = vCfg.supportsSizes ? save.size : vCfg.defaultSize;
+    this.selectedDifficulty = save.difficulty;
+
+    this.featuredMode = {
+      variant: this.selectedVariant,
+      size: this.selectedSize,
+      difficulty: this.selectedDifficulty,
+    };
+    this.featuredModeTouched = true;
+    void saveFeaturedMode(this.featuredMode);
+    this.syncFeaturedBanner();
+
+    const restoredStage =
+      typeof save.puzzle.stage === 'number' && Number.isFinite(save.puzzle.stage) && save.puzzle.stage >= 1
+        ? Math.floor(save.puzzle.stage)
+        : typeof save.stage === 'number' && Number.isFinite(save.stage) && save.stage >= 1
+          ? Math.floor(save.stage)
+          : 1;
+
+    this.puzzle = {
+      ...save.puzzle,
+      stage: restoredStage,
+      solution: save.puzzle.solution.map((r) => r.slice()),
+      givens: save.puzzle.givens.map((r) => r.slice()),
+    };
+    this.values = save.board.map((r) => r.slice());
+    this.notes = save.notes.map((row) => row.map((cell) => new Set<number>(cell)));
+    this.wrongMask = save.wrongMask.map((r) => r.slice());
+    this.history = save.history.map((h) => ({
+      ...h,
+      prevNotes: h.prevNotes.slice(),
+      newNotes: h.newNotes.slice(),
+      clearedPeerNotes: h.clearedPeerNotes.map((p) => ({ ...p })),
+    }));
+    this.notesMode = false;
+    this.hintsLeft = save.hintsLeft;
+    this.hintsUsed = save.hintsUsed;
+    this.mistakes = save.mistakes;
+    this.maxMistakes = save.maxMistakes;
+    this.elapsedSeconds = save.elapsedSeconds;
+    this.selectedRow = save.selectedRow;
+    this.selectedCol = save.selectedCol;
+    this.completedUnits = new Set<string>(save.completedUnits);
+    this.finalBreakdown = null;
+    this.scoreSavedForRun = false;
+    this.globalSyncedForRun = false;
+    this.paused = false;
+    this.won = false;
+    this.gameOver = false;
+
+    this.filledCount = this.countCorrectFilled();
+    this.refreshLiveScore();
+    this.boardCanvas.clearAnimations();
+    this.boardCanvas.resetView();
+    this.fireworks.stop();
+    this.syncNotesButton();
+    this.closeAllModals();
+    this.showScreen('playing');
+    this.buildNumpad();
+    this.syncVariantLegend();
+    this.syncPlayingHUD();
+    this.resizeBoard();
+    this.saveCurrentGame();
+  }
+
   private startNewGame(
     variant: VariantId,
     size: GridSize,
@@ -1130,8 +1855,6 @@ class SudokuApp {
       this.selectedDifficulty
     );
     const nextStage = (this.progression[progKey] ?? 0) + 1;
-    this.progression[progKey] = nextStage;
-    void saveProgression(this.progression);
 
     this.puzzle = generatePuzzle(
       this.selectedVariant,
@@ -1148,12 +1871,17 @@ class SudokuApp {
     this.syncVariantLegend();
     this.syncPlayingHUD();
     this.resizeBoard();
+    this.saveCurrentGame();
   }
 
   private restartCurrentPuzzle(): void {
     if (!this.puzzle) return;
+    if (this.filledCount > 0 || this.mistakes > 0) {
+      this.resetStreakOnFail();
+    }
     this.resetBoardFromPuzzle();
     this.syncPlayingHUD();
+    this.saveCurrentGame();
   }
 
   private resetBoardFromPuzzle(): void {
@@ -1329,6 +2057,7 @@ class SudokuApp {
       });
       this.audio.play('note');
       this.syncPlayingHUD();
+      this.saveCurrentGame();
       return;
     }
 
@@ -1375,6 +2104,8 @@ class SudokuApp {
       this.handleVictory();
     } else if (!isCorrect && this.mistakes >= this.maxMistakes) {
       this.handleMistakeLimit();
+    } else {
+      this.saveCurrentGame();
     }
   }
 
@@ -1544,6 +2275,7 @@ class SudokuApp {
     this.refreshLiveScore();
     this.audio.play('erase');
     this.syncPlayingHUD();
+    this.saveCurrentGame();
   }
 
   private eraseSelected(): void {
@@ -1572,6 +2304,7 @@ class SudokuApp {
     this.refreshLiveScore();
     this.audio.play('erase');
     this.syncPlayingHUD();
+    this.saveCurrentGame();
   }
 
   private toggleNotesMode(): void {
@@ -1640,11 +2373,13 @@ class SudokuApp {
 
     if (this.filledCount >= this.puzzle.totalBlanks) {
       this.handleVictory();
+    } else {
+      this.saveCurrentGame();
     }
   }
 
   private getPlayerVariantTotal(variant: VariantId): number {
-    const keyName = sanitizeNickname(this.nickname).trim().toLowerCase();
+    const keyName = sanitizeNickname(this.nickname, this.settings.language).trim().toLowerCase();
     const existing = this.leaderboard.find(
       (e) => e.variant === variant && e.nickname.trim().toLowerCase() === keyName
     );
@@ -1666,11 +2401,25 @@ class SudokuApp {
     this.won = true;
     this.gameOver = true;
     this.paused = false;
+
+    const progKey = makeProgressionKey(
+      this.puzzle.variant,
+      this.puzzle.size,
+      this.puzzle.difficulty
+    );
+    const completedStage = Math.max(this.progression[progKey] ?? 0, this.puzzle.stage);
+    this.progression[progKey] = completedStage;
+    void saveProgression(this.progression);
+
+    this.deleteSavedGame(
+      makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty),
+      { won: true }
+    );
     this.audio.playVictoryFanfare();
     this.boardCanvas.triggerVictoryBurst();
     navigator.vibrate?.([15, 40, 25, 40, 45]);
 
-    const breakdown = computeCompletionScore({
+    const baseBreakdown = computeCompletionScore({
       variant: this.puzzle.variant,
       size: this.puzzle.size,
       difficulty: this.puzzle.difficulty,
@@ -1679,6 +2428,41 @@ class SudokuApp {
       hintsUsed: this.hintsUsed,
       liveScore: this.liveScore,
     });
+
+    const rewardEval = applyVictoryRewards(this.rewards, {
+      variant: this.puzzle.variant,
+      size: this.puzzle.size,
+      difficulty: this.puzzle.difficulty,
+      elapsedSeconds: this.elapsedSeconds,
+      mistakes: this.mistakes,
+      hintsUsed: this.hintsUsed,
+      puzzleBaseScore: baseBreakdown.puzzleBaseScore,
+    });
+    this.rewards = rewardEval.nextState;
+    void saveRewards(this.rewards);
+    this.syncRewardsUI();
+
+    const totalScore =
+      baseBreakdown.puzzleBaseScore +
+      rewardEval.perfectBonus +
+      rewardEval.streakBonus +
+      rewardEval.dailyFirstWinBonus +
+      rewardEval.achievementBonus;
+
+    const breakdown: ScoreBreakdown = {
+      ...baseBreakdown,
+      perfectBonus: rewardEval.perfectBonus,
+      isPerfect: rewardEval.isPerfect,
+      streakCount: rewardEval.streakCount,
+      streakBonusPercent: rewardEval.streakBonusPercent,
+      streakBonus: rewardEval.streakBonus,
+      dailyFirstWinBonus: rewardEval.dailyFirstWinBonus,
+      isDailyFirstWin: rewardEval.isDailyFirstWin,
+      achievementBonus: rewardEval.achievementBonus,
+      newlyUnlockedAchievements: rewardEval.newlyUnlockedAchievements,
+      totalScore,
+    };
+
     this.finalBreakdown = breakdown;
     this.liveScore = breakdown.totalScore;
     this.lastSavedVariantTotal =
@@ -1689,6 +2473,9 @@ class SudokuApp {
 
     this.showResultModal(true);
     this.fireworks.start();
+    if (rewardEval.newlyUnlockedAchievements.length > 0) {
+      this.enqueueAchievementToasts(rewardEval.newlyUnlockedAchievements);
+    }
     this.syncPlayingHUD();
     void this.autoSaveVictoryScore();
   }
@@ -1697,6 +2484,12 @@ class SudokuApp {
     this.won = false;
     this.gameOver = true;
     this.paused = false;
+    this.resetStreakOnFail();
+    if (this.puzzle) {
+      this.deleteSavedGame(
+        makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty)
+      );
+    }
     this.fireworks.stop();
     this.showResultModal(false);
     this.syncPlayingHUD();
@@ -1724,12 +2517,33 @@ class SudokuApp {
       icon.className = 'result-icon victory';
       title.textContent = b.puzzleSolved;
       const bd = this.finalBreakdown;
+      const perfectLine = bd.perfectBonus > 0
+        ? `<div class="score-line bonus-earned"><span class="score-line-label">${escapeHtml(b.perfectBonusLabel)} <span class="score-line-tag">+50%</span></span><strong>+${bd.perfectBonus.toLocaleString()}</strong></div>`
+        : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.perfectBonusLabel)}</span><strong>—</strong></div>`;
+      const streakLine = bd.streakBonus > 0
+        ? `<div class="score-line bonus-highlight"><span class="score-line-label">${escapeHtml(b.streakBonusLabel)} <span class="score-line-tag">🔥${bd.streakCount} +${bd.streakBonusPercent}%</span></span><strong>+${bd.streakBonus.toLocaleString()}</strong></div>`
+        : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.streakBonusLabel)} (🔥${bd.streakCount})</span><strong>—</strong></div>`;
+      const dailyLine = bd.dailyFirstWinBonus > 0
+        ? `<div class="score-line bonus-highlight"><span class="score-line-label">☀️ ${escapeHtml(b.dailyFirstWinLabel)}</span><strong>+${bd.dailyFirstWinBonus.toLocaleString()}</strong></div>`
+        : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.dailyFirstWinLabel)}</span><strong>${escapeHtml(b.claimedShort)}</strong></div>`;
+      const achChipsHtml =
+        bd.newlyUnlockedAchievements.length > 0
+          ? `<div class="score-ach-chips">${bd.newlyUnlockedAchievements
+              .map((id) => `<span class="score-ach-chip">🏅 ${escapeHtml(b.achievements[id].title)}</span>`)
+              .join('')}</div>`
+          : '';
+      const achLine =
+        bd.achievementBonus > 0
+          ? `<div class="score-line bonus-highlight"><span class="score-line-label">🏅 ${escapeHtml(b.achievementBonusLabel)}</span><strong>+${bd.achievementBonus.toLocaleString()}</strong></div>${achChipsHtml}`
+          : '';
+
       breakdownEl.innerHTML = `
-        <div class="score-line"><span>${b.basePlacement}</span><strong>+${bd.basePoints.toLocaleString()}</strong></div>
-        <div class="score-line"><span>${b.timeBonus}</span><strong>+${bd.timeBonus.toLocaleString()}</strong></div>
-        <div class="score-line"><span>${b.accuracyBonus}</span><strong>+${bd.accuracyBonus.toLocaleString()}</strong></div>
-        <div class="score-line"><span>${b.diffMultiplier}</span><strong>×${bd.difficultyMultiplier}</strong></div>
-        <div class="score-line total"><span>${b.finalScore}</span><strong>${bd.totalScore.toLocaleString()}</strong></div>
+        <div class="score-line"><span class="score-line-label">${escapeHtml(b.basePlacement)} <span class="score-line-tag">×${bd.difficultyMultiplier}</span></span><strong>+${bd.puzzleBaseScore.toLocaleString()}</strong></div>
+        ${perfectLine}
+        ${streakLine}
+        ${dailyLine}
+        ${achLine}
+        <div class="score-line total"><span>${escapeHtml(b.totalEarnedLabel)}</span><strong>${bd.totalScore.toLocaleString()}</strong></div>
       `;
       autosaveText.textContent =
         formatAutoSaved(
@@ -1968,6 +2782,7 @@ class SudokuApp {
   public pauseGame(): void {
     if (!this.puzzle || this.gameOver) return;
     this.paused = true;
+    this.saveCurrentGame();
     const lang = this.settings.language;
     const dName = getBundle(lang).difficulties[this.puzzle.difficulty].name;
     byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} ${formatStageCompact(lang, this.puzzle.stage)}`;
@@ -1984,9 +2799,17 @@ class SudokuApp {
   private openSettings(): void {
     if (this.currentScreen === 'playing' && !this.gameOver) {
       this.paused = true;
+      this.saveCurrentGame();
     }
     this.syncSettingsUI();
     this.modalSettings.classList.remove('hidden');
+    const grid = byId('country-picker-grid');
+    if (this.countryCode === 'UN') {
+      grid.scrollTop = 0;
+    } else {
+      const activeCountryBtn = grid.querySelector<HTMLElement>('.country-btn.active');
+      activeCountryBtn?.scrollIntoView({ block: 'center' });
+    }
   }
 
   private closeAllModals(): void {
@@ -1994,6 +2817,10 @@ class SudokuApp {
     this.modalSettings.classList.add('hidden');
     this.modalResult.classList.add('hidden');
     this.modalResult.classList.remove('victory-mode');
+    this.modalSaves.classList.add('hidden');
+    this.modalResumeChoice.classList.add('hidden');
+    this.modalRewards.classList.add('hidden');
+    this.pendingResumeChoice = null;
     this.fireworks.stop();
   }
 
@@ -2260,6 +3087,12 @@ class SudokuApp {
         notesMode: false,
         paused: false,
         won: false,
+        savedGamesCount: this.savedGames.size,
+        currentStreak: this.rewards.currentStreak,
+        bestStreak: this.rewards.bestStreak,
+        dailyWinClaimed: isDailyWinClaimedToday(this.rewards),
+        unlockedAchievementsCount: getUnlockedAchievementIds(this.rewards).length,
+        unlockedAchievements: getUnlockedAchievementIds(this.rewards),
         playerId: this.playerId,
         playerName: this.nickname,
         playerCountry: this.countryCode,
@@ -2287,6 +3120,18 @@ class SudokuApp {
       enterDigit: (digit: number) => this.enterDigit(digit),
       solveNextCell: () => this.solveNextCell(),
       getLeaderboard: () => this.leaderboard.slice(),
+      getSavedGames: () => this.getSortedSavedGames(),
+      resumeSavedGame: (modeKey: string) => {
+        const save = this.savedGames.get(modeKey);
+        if (!save) return false;
+        this.resumeGameFromSave(save);
+        return true;
+      },
+      getRewardsState: () => ({
+        ...this.rewards,
+        clearedVariants: this.rewards.clearedVariants.slice(),
+        unlockedAchievements: { ...this.rewards.unlockedAchievements },
+      }),
     };
     this.syncWindowState();
   }
@@ -2320,6 +3165,13 @@ class SudokuApp {
     s.notesMode = this.notesMode;
     s.paused = this.paused;
     s.won = this.won;
+    s.savedGamesCount = this.savedGames.size;
+    const unlockedIds = getUnlockedAchievementIds(this.rewards);
+    s.currentStreak = this.rewards.currentStreak;
+    s.bestStreak = this.rewards.bestStreak;
+    s.dailyWinClaimed = isDailyWinClaimedToday(this.rewards);
+    s.unlockedAchievementsCount = unlockedIds.length;
+    s.unlockedAchievements = unlockedIds;
     s.playerId = this.playerId;
     s.playerName = this.nickname;
     s.playerCountry = this.countryCode;

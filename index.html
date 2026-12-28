@@ -13,49 +13,30 @@
     <section id="screen-title" class="screen screen-menu active" aria-label="Select Sudoku Variant">
       <div class="menu-shell">
         <header class="home-header">
-          <div class="player-profile-bar">
-            <button id="btn-home-profile" class="profile-identity-btn" type="button" aria-label="Edit Player Profile">
-              <span id="home-player-flag" class="profile-flag" aria-hidden="true"></span>
-              <div class="profile-name-wrap">
-                <span id="home-player-name" class="profile-name">CleverFox#3821</span>
-                <span id="home-player-edit-hint" class="profile-edit-hint">Tap to edit</span>
-              </div>
-            </button>
-            <button id="btn-home-total-score" class="profile-score-box" type="button" aria-label="Global Leaderboard Total Score">
-              <span class="profile-score-label-row">
-                <span id="home-total-score-label" class="profile-score-label">Total Score</span>
-                <svg class="profile-score-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <polyline points="9 18 15 12 9 6"></polyline>
-                </svg>
-              </span>
-              <span id="home-total-score" class="profile-score-value">0</span>
-            </button>
-          </div>
-
           <div class="brand-row">
             <div class="brand-copy">
               <h1 id="brand-title" class="brand-title">Sudoku Logic Arena</h1>
-              <p id="brand-sub" class="brand-sub">Choose a puzzle mode or jump right in</p>
+              <p id="brand-sub" class="brand-sub sr-only">Choose a puzzle mode or jump right in</p>
             </div>
             <div class="header-actions">
-              <button id="btn-home-lang" class="pill-btn lang-pill-btn" type="button" aria-label="Switch Language" title="English / 中文">
-                <span>EN / 中文</span>
+              <button id="btn-home-lang" class="icon-btn lang-icon-btn" type="button" aria-label="Switch Language" title="English / 中文">
+                <span>中文</span>
               </button>
               <button id="btn-home-sound" class="icon-btn" type="button" aria-label="Toggle Sound" title="Sound &amp; Music">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
                   <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
                 </svg>
               </button>
               <button id="btn-home-settings" class="icon-btn" type="button" aria-label="Settings" title="Settings">
-                <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <circle cx="12" cy="12" r="3"></circle>
                   <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
                 </svg>
               </button>
-              <button id="btn-home-leaderboard" class="pill-btn pill-btn-outline" type="button">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <button id="btn-home-leaderboard" class="icon-btn lb-icon-btn" type="button" aria-label="Leaderboard" title="Leaderboard">
+                <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path>
                   <path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path>
                   <path d="M4 22h16"></path>
@@ -63,7 +44,51 @@
                   <path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path>
                   <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path>
                 </svg>
-                <span id="btn-home-lb-label">Leaderboard</span>
+                <span id="btn-home-lb-label" class="sr-only">Leaderboard</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="player-profile-bar">
+            <div class="player-profile-top">
+              <button id="btn-home-profile" class="profile-identity-btn" type="button" aria-label="Edit Player Profile">
+                <span id="home-player-flag" class="profile-flag" aria-hidden="true"></span>
+                <div class="profile-name-wrap">
+                  <span class="profile-name-row">
+                    <span id="home-player-name" class="profile-name">CleverFox#3821</span>
+                    <svg class="profile-edit-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
+                    </svg>
+                  </span>
+                  <span id="home-player-edit-hint" class="profile-edit-hint sr-only">Tap to edit</span>
+                </div>
+              </button>
+              <button id="btn-home-total-score" class="profile-score-box" type="button" aria-label="Global Leaderboard Total Score">
+                <span class="profile-score-label-row">
+                  <span id="home-total-score-label" class="profile-score-label">Total Score</span>
+                  <svg class="profile-score-chevron" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </span>
+                <span id="home-total-score" class="profile-score-value">0</span>
+              </button>
+            </div>
+
+            <div class="rewards-status-bar" role="region" aria-label="Rewards Status">
+              <button id="btn-home-streak" class="reward-pill reward-pill-streak" type="button" aria-label="Win Streak">
+                <span class="reward-pill-icon" aria-hidden="true">🔥</span>
+                <span id="home-streak-text" class="reward-pill-text">Streak 0</span>
+              </button>
+              <button id="btn-home-daily" class="reward-pill reward-pill-daily available" type="button" aria-label="Daily First Win">
+                <span id="home-daily-icon" class="reward-pill-icon" aria-hidden="true">☀️</span>
+                <span id="home-daily-text" class="reward-pill-text">Daily +20</span>
+              </button>
+              <button id="btn-home-rewards" class="reward-pill reward-pill-achievements" type="button" aria-label="Achievements and Rewards">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="8" r="6"></circle>
+                  <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
+                </svg>
+                <span id="home-rewards-text" class="reward-pill-text">0/6</span>
               </button>
             </div>
           </div>
@@ -76,6 +101,14 @@
             <button id="btn-quick-play" class="primary-cta" type="button">Start Game</button>
           </div>
         </header>
+
+        <section id="continue-section" class="continue-section hidden" aria-label="Continue Playing">
+          <div class="continue-section-header">
+            <h2 id="continue-heading" class="section-label">Continue Playing</h2>
+            <button id="btn-all-saves" class="saves-count-btn hidden" type="button">All Saved (2)</button>
+          </div>
+          <div id="continue-card-slot"></div>
+        </section>
 
         <div class="section-label-row">
           <h2 id="variant-heading" class="section-label">Select Sudoku Variant</h2>
@@ -371,6 +404,71 @@
           <button id="btn-result-menu" class="ghost-cta full-w" type="button">Main Menu</button>
         </div>
       </div>
+    </div>
+
+    <!-- All Saved Games Modal -->
+    <div id="modal-saves" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Unfinished Games">
+      <div class="modal-card saves-modal-card">
+        <div class="modal-header-row">
+          <h3 id="saves-modal-title" class="modal-title">Unfinished Games</h3>
+          <button id="btn-saves-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p id="saves-modal-sub" class="modal-sub saves-modal-sub">Pick any saved puzzle to resume right where you left off</p>
+        <div id="saves-list" class="saves-list"></div>
+        <button id="btn-saves-done" class="secondary-cta full-w" type="button">Close</button>
+      </div>
+    </div>
+
+    <!-- Resume vs New Game Choice Modal -->
+    <div id="modal-resume-choice" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Unfinished Game Found">
+      <div class="modal-card">
+        <h3 id="resume-choice-title" class="modal-title">Unfinished Game Found</h3>
+        <p id="resume-choice-desc" class="modal-sub">You have an unfinished puzzle for this mode. Resume your progress or start fresh?</p>
+        <div id="resume-choice-preview" class="resume-choice-preview"></div>
+        <div class="modal-stack">
+          <button id="btn-resume-choice-continue" class="primary-cta full-w" type="button">Continue Saved Game</button>
+          <button id="btn-resume-choice-new" class="secondary-cta full-w" type="button">Start New Game</button>
+          <button id="btn-resume-choice-cancel" class="ghost-cta full-w" type="button">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rewards & Achievements Modal -->
+    <div id="modal-rewards" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Rewards and Achievements">
+      <div class="modal-card rewards-modal-card">
+        <div class="modal-header-row">
+          <h3 id="rewards-modal-title" class="modal-title">Rewards &amp; Badges</h3>
+          <button id="btn-rewards-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <p id="rewards-modal-sub" class="modal-sub rewards-modal-sub">Earn bonus points on every clear and unlock achievements</p>
+
+        <div id="rewards-summary-grid" class="rewards-summary-grid"></div>
+
+        <div class="rewards-section">
+          <h4 id="rewards-rules-heading" class="rewards-section-heading">Active Bonus Rules</h4>
+          <div id="rewards-rules-list" class="rewards-rules-list"></div>
+        </div>
+
+        <div class="rewards-section">
+          <div class="rewards-section-header-row">
+            <h4 id="rewards-achievements-heading" class="rewards-section-heading">Achievement Badges</h4>
+            <span id="rewards-achievements-count" class="rewards-count-pill">0/6</span>
+          </div>
+          <div id="rewards-achievements-list" class="achievements-list"></div>
+        </div>
+
+        <button id="btn-rewards-done" class="primary-cta full-w" type="button">Done</button>
+      </div>
+    </div>
+
+    <!-- Non-intrusive Achievement Unlock Toast -->
+    <div id="achievement-toast" class="achievement-toast hidden" role="status" aria-live="polite">
+      <div id="achievement-toast-icon" class="achievement-toast-icon" aria-hidden="true"></div>
+      <div class="achievement-toast-body">
+        <div id="achievement-toast-kicker" class="achievement-toast-kicker">Achievement Unlocked!</div>
+        <div id="achievement-toast-title" class="achievement-toast-title">First Clear</div>
+      </div>
+      <span id="achievement-toast-pts" class="achievement-toast-pts">+15</span>
     </div>
   </div>
 

@@ -1,4 +1,4 @@
-import { DifficultyId, GridSize, Language, VariantId } from './types';
+import { AchievementId, DifficultyId, GridSize, Language, VariantId } from './types';
 
 export interface VariantText {
   name: string;
@@ -18,6 +18,11 @@ export interface DiffText {
   name: string;
   tagline: string;
   pointsBadge: string;
+}
+
+export interface AchievementText {
+  title: string;
+  desc: string;
 }
 
 export interface TranslationBundle {
@@ -95,6 +100,11 @@ export interface TranslationBundle {
   timeBonus: string;
   accuracyBonus: string;
   diffMultiplier: string;
+  perfectBonusLabel: string;
+  streakBonusLabel: string;
+  dailyFirstWinLabel: string;
+  achievementBonusLabel: string;
+  totalEarnedLabel: string;
   finalScore: string;
   progress: string;
   scoreSoFar: string;
@@ -109,6 +119,48 @@ export interface TranslationBundle {
   mainMenu: string;
   zoomFit: string;
   samuraiHint: string;
+  continueSectionTitle: string;
+  continueBtn: string;
+  continueBadge: string;
+  savedGamesModalTitle: string;
+  savedGamesModalSub: string;
+  savedGamesEmpty: string;
+  resumeChoiceTitle: string;
+  resumeChoiceDesc: string;
+  continueSavedGame: string;
+  startNewGameChoice: string;
+  cancel: string;
+  deleteSaveLabel: string;
+  close: string;
+  // Rewards & Achievements
+  rewardsBtnLabel: string;
+  streakPillPrefix: string;
+  dailyAvailablePill: string;
+  dailyClaimedPill: string;
+  rewardsModalTitle: string;
+  rewardsModalSub: string;
+  rewardsSummaryStreak: string;
+  rewardsSummaryBest: string;
+  rewardsSummaryDaily: string;
+  rewardsDailyAvailable: string;
+  rewardsDailyClaimed: string;
+  rewardsRulesHeading: string;
+  rulePerfectTitle: string;
+  rulePerfectDesc: string;
+  rulePerfectBadge: string;
+  ruleStreakTitle: string;
+  ruleStreakDesc: string;
+  ruleStreakBadge: string;
+  ruleDailyTitle: string;
+  ruleDailyDesc: string;
+  ruleDailyBadge: string;
+  achievementsHeading: string;
+  achievementUnlockedTag: string;
+  achievementLockedTag: string;
+  achievementToastTitle: string;
+  claimedShort: string;
+  ptsUnit: string;
+  achievements: Record<AchievementId, AchievementText>;
   cubeFaces: { U: string; L: string; F: string; R: string; B: string; D: string };
   variants: Record<VariantId, VariantText>;
   sizes: Record<GridSize, SizeText>;
@@ -191,11 +243,16 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     timeBonus: 'Time Bonus',
     accuracyBonus: 'Accuracy Bonus',
     diffMultiplier: 'Difficulty Multiplier',
+    perfectBonusLabel: 'Perfect Bonus',
+    streakBonusLabel: 'Streak Bonus',
+    dailyFirstWinLabel: 'Daily First Win',
+    achievementBonusLabel: 'Achievement Bonus',
+    totalEarnedLabel: 'Total Earned',
     finalScore: 'Final Score',
     progress: 'Progress',
     scoreSoFar: 'Score So Far',
     arcadeNickname: 'Arcade Nickname',
-    nicknamePlaceholder: 'Player-XXXX',
+    nicknamePlaceholder: 'CleverFox#3821',
     save: 'Save',
     saved: 'Saved',
     savedToLb: 'Saved to Leaderboard!',
@@ -205,6 +262,72 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     mainMenu: 'Main Menu',
     zoomFit: 'Fit',
     samuraiHint: 'Drag to pan · Use +/- to zoom',
+    continueSectionTitle: 'Continue Playing',
+    continueBtn: 'Continue',
+    continueBadge: 'In Progress',
+    savedGamesModalTitle: 'Unfinished Games',
+    savedGamesModalSub: 'Pick any saved puzzle to resume right where you left off',
+    savedGamesEmpty: 'No unfinished games saved yet.',
+    resumeChoiceTitle: 'Unfinished Game Found',
+    resumeChoiceDesc: 'You have an unfinished puzzle for this mode. Resume your progress or start fresh?',
+    continueSavedGame: 'Continue Saved Game',
+    startNewGameChoice: 'Start New Game',
+    cancel: 'Cancel',
+    deleteSaveLabel: 'Discard saved game',
+    close: 'Close',
+    rewardsBtnLabel: 'Badges',
+    streakPillPrefix: 'Streak',
+    dailyAvailablePill: 'Daily +20',
+    dailyClaimedPill: 'Daily Done',
+    rewardsModalTitle: 'Rewards & Badges',
+    rewardsModalSub: 'Earn bonus points on every clear and unlock achievements',
+    rewardsSummaryStreak: 'Win Streak',
+    rewardsSummaryBest: 'Best',
+    rewardsSummaryDaily: 'Daily First Win',
+    rewardsDailyAvailable: 'Ready (+20 pts)',
+    rewardsDailyClaimed: 'Claimed Today',
+    rewardsRulesHeading: 'Active Bonus Rules',
+    rulePerfectTitle: 'Perfect Clear',
+    rulePerfectDesc: 'Clear with 0 mistakes & 0 hints',
+    rulePerfectBadge: '+50%',
+    ruleStreakTitle: 'Win Streak',
+    ruleStreakDesc: 'Consecutive clears (+10% each, max +50%)',
+    ruleStreakBadge: 'Up to +50%',
+    ruleDailyTitle: 'Daily First Win',
+    ruleDailyDesc: 'First puzzle cleared each local day',
+    ruleDailyBadge: '+20 pts',
+    achievementsHeading: 'Achievement Badges',
+    achievementUnlockedTag: 'Unlocked',
+    achievementLockedTag: 'Locked',
+    achievementToastTitle: 'Achievement Unlocked!',
+    claimedShort: 'Claimed',
+    ptsUnit: 'pts',
+    achievements: {
+      first_clear: {
+        title: 'First Clear',
+        desc: 'Complete your first Sudoku puzzle',
+      },
+      perfect_tactician: {
+        title: 'Perfect Tactician',
+        desc: 'Clear a puzzle with 0 mistakes and 0 hints',
+      },
+      speed_solver: {
+        title: 'Speed Solver',
+        desc: 'Clear fast (<90s on 4×4/6×6, <3m on 9×9)',
+      },
+      streak_master: {
+        title: 'Streak Master',
+        desc: 'Reach a 3-win streak without losing',
+      },
+      versatile_player: {
+        title: 'Versatile Player',
+        desc: 'Clear 3 or more different Sudoku variants',
+      },
+      expert_challenger: {
+        title: 'Expert Challenger',
+        desc: 'Clear any Expert difficulty puzzle',
+      },
+    },
     cubeFaces: { U: 'TOP', L: 'LEFT', F: 'FRONT', R: 'RIGHT', B: 'BACK', D: 'BOT' },
     variants: {
       classic: {
@@ -393,11 +516,16 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     timeBonus: '速度奖励',
     accuracyBonus: '精准奖励',
     diffMultiplier: '难度倍率',
+    perfectBonusLabel: '完美通关',
+    streakBonusLabel: '连胜奖励',
+    dailyFirstWinLabel: '每日首胜',
+    achievementBonusLabel: '成就奖励',
+    totalEarnedLabel: '本局总得分',
     finalScore: '最终得分',
     progress: '完成进度',
     scoreSoFar: '当前得分',
     arcadeNickname: '玩家昵称',
-    nicknamePlaceholder: 'Player-XXXX',
+    nicknamePlaceholder: '灵动小狐#3821',
     save: '保存',
     saved: '已保存',
     savedToLb: '已保存至本地排行榜！',
@@ -407,6 +535,72 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     mainMenu: '返回主菜单',
     zoomFit: '适应',
     samuraiHint: '拖动平移 · 点击 +/- 缩放',
+    continueSectionTitle: '继续游戏',
+    continueBtn: '继续',
+    continueBadge: '继续',
+    savedGamesModalTitle: '未完成的对局',
+    savedGamesModalSub: '选择任意存档继续之前的进度',
+    savedGamesEmpty: '暂无未完成的存档。',
+    resumeChoiceTitle: '发现未完成进度',
+    resumeChoiceDesc: '该模式有一局未完成的数独，是否继续之前的进度？',
+    continueSavedGame: '继续上次进度',
+    startNewGameChoice: '开始新局',
+    cancel: '取消',
+    deleteSaveLabel: '删除存档',
+    close: '关闭',
+    rewardsBtnLabel: '成就',
+    streakPillPrefix: '连胜',
+    dailyAvailablePill: '首胜 +20',
+    dailyClaimedPill: '今日已领',
+    rewardsModalTitle: '奖励与成就',
+    rewardsModalSub: '每局通关叠加多重奖励，解锁成就赢取额外积分',
+    rewardsSummaryStreak: '当前连胜',
+    rewardsSummaryBest: '最高',
+    rewardsSummaryDaily: '每日首胜',
+    rewardsDailyAvailable: '可领 +20分',
+    rewardsDailyClaimed: '今日已领取',
+    rewardsRulesHeading: '当前奖励规则',
+    rulePerfectTitle: '完美通关',
+    rulePerfectDesc: '0 失误且不使用提示通关',
+    rulePerfectBadge: '+50%',
+    ruleStreakTitle: '连胜加成',
+    ruleStreakDesc: '连续通关累加（每场 +10%，最高 +50%）',
+    ruleStreakBadge: '最高 +50%',
+    ruleDailyTitle: '每日首胜',
+    ruleDailyDesc: '每天首次通关任意数独',
+    ruleDailyBadge: '+20 分',
+    achievementsHeading: '成就徽章',
+    achievementUnlockedTag: '已解锁',
+    achievementLockedTag: '未解锁',
+    achievementToastTitle: '解锁成就！',
+    claimedShort: '已领取',
+    ptsUnit: '分',
+    achievements: {
+      first_clear: {
+        title: '初次通关',
+        desc: '完成你的第一局数独挑战',
+      },
+      perfect_tactician: {
+        title: '完美棋手',
+        desc: '0 失误且不使用提示完成一局数独',
+      },
+      speed_solver: {
+        title: '极速解题',
+        desc: '快速通关（4×4/6×6 < 90秒，9×9 < 3分钟）',
+      },
+      streak_master: {
+        title: '连胜达人',
+        desc: '达成 3 连胜且中途不失败',
+      },
+      versatile_player: {
+        title: '全能棋手',
+        desc: '通关 3 种及以上不同的数独玩法',
+      },
+      expert_challenger: {
+        title: '专家挑战者',
+        desc: '通关任意一局专家难度数独',
+      },
+    },
     cubeFaces: { U: '顶面', L: '左面', F: '正面', R: '右面', B: '背面', D: '底面' },
     variants: {
       classic: {
@@ -589,4 +783,20 @@ export function formatAutoSaved(
     return `已累加 +${addedScore} 至${variantShort}总分：${totalVariantScore.toLocaleString()}（${nickname}）`;
   }
   return `Added +${addedScore} to ${variantShort} total: ${totalVariantScore.toLocaleString()} (${nickname})`;
+}
+
+export function formatSavedCount(lang: Language, count: number): string {
+  const n = Math.max(1, Math.floor(count));
+  return lang === 'zh' ? `全部存档 (${n})` : `All Saved (${n})`;
+}
+
+export function formatVariantSavedBadge(
+  lang: Language,
+  count: number,
+  progressPercent: number
+): string {
+  if (count > 1) {
+    return lang === 'zh' ? `${count} 个进度` : `${count} Saved`;
+  }
+  return lang === 'zh' ? `继续 · ${progressPercent}%` : `Continue · ${progressPercent}%`;
 }

@@ -1,4 +1,4 @@
-import { loadState, saveState } from '@pillowfort/web-kit/platform';
+import { deleteState, loadState, saveState } from '@pillowfort/web-kit/platform';
 import {
   COUNTRIES,
   DIFFICULTIES,
@@ -9,6 +9,9 @@ import {
   GridSize,
   Language,
   LeaderboardEntry,
+  MoveRecord,
+  PuzzleData,
+  SavedGameState,
   ScoreBreakdown,
   VARIANTS,
   VariantId,
@@ -251,7 +254,7 @@ export async function saveSettings(settings: GameSettings): Promise<void> {
 const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
 const LOCAL_DEVICE_DEFAULT_NAME_KEY = 'sudoku_device_default_name_v1';
 const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
-const LEGACY_DEFAULT_NAME = 'PLAYER 1';
+const LEGACY_GENERIC_PLAYER_RE = /^(?:player|玩家)(?:[\s_#-]*\d{1,6})?$/i;
 const MAX_NICKNAME_LEN = 20;
 
 const CUTE_ADJECTIVES_ZH = [
@@ -327,6 +330,21 @@ export function getOrCreatePlayerId(): string {
   return generated;
 }
 
+export function isLegacyDefaultName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return true;
+  return LEGACY_GENERIC_PLAYER_RE.test(trimmed);
+}
+
+export function hasCachedCustomNickname(): boolean {
+  try {
+    const val = window.localStorage.getItem(LOCAL_NICKNAME_KEY);
+    return typeof val === 'string' && val.trim().length > 0 && !isLegacyDefaultName(val);
+  } catch {
+    return false;
+  }
+}
+
 export function generateCuteDefaultNickname(lang?: Language): string {
   const activeLang = lang ?? readCachedLanguage();
   const adjectives = activeLang === 'zh' ? CUTE_ADJECTIVES_ZH : CUTE_ADJECTIVES_EN;
@@ -337,15 +355,27 @@ export function generateCuteDefaultNickname(lang?: Language): string {
   return `${adj}${noun}#${num}`;
 }
 
+export function resetDeviceDefaultNickname(lang?: Language): string {
+  const generated = generateCuteDefaultNickname(lang);
+  memoryDeviceDefaultName = generated;
+  try {
+    window.localStorage.setItem(LOCAL_DEVICE_DEFAULT_NAME_KEY, generated);
+    window.localStorage.setItem(LOCAL_NICKNAME_KEY, generated);
+  } catch {
+    // Ignore storage access errors
+  }
+  return generated;
+}
+
 export function getOrCreateDefaultNickname(lang?: Language): string {
-  if (memoryDeviceDefaultName) {
+  if (memoryDeviceDefaultName && !isLegacyDefaultName(memoryDeviceDefaultName)) {
     return memoryDeviceDefaultName;
   }
   try {
     const stored = window.localStorage.getItem(LOCAL_DEVICE_DEFAULT_NAME_KEY);
     if (typeof stored === 'string' && stored.trim()) {
       const clean = stored.replace(/[^\p{L}\p{N} _#-]/gu, '').trim().slice(0, MAX_NICKNAME_LEN);
-      if (clean && clean.toUpperCase() !== LEGACY_DEFAULT_NAME) {
+      if (clean && !isLegacyDefaultName(clean)) {
         memoryDeviceDefaultName = clean;
         return clean;
       }
@@ -363,10 +393,6 @@ export function getOrCreateDefaultNickname(lang?: Language): string {
   return generated;
 }
 
-function isLegacyDefaultName(name: string): boolean {
-  return name.trim().toUpperCase() === LEGACY_DEFAULT_NAME;
-}
-
 export function readCachedNickname(lang?: Language): string {
   try {
     const val = window.localStorage.getItem(LOCAL_NICKNAME_KEY);
@@ -377,13 +403,13 @@ export function readCachedNickname(lang?: Language): string {
     // Ignore storage access errors in restricted iframes
   }
   const def = getOrCreateDefaultNickname(lang);
-  writeCachedNickname(def);
+  writeCachedNickname(def, lang);
   return def;
 }
 
-export function writeCachedNickname(name: string): void {
+export function writeCachedNickname(name: string, lang?: Language): void {
   try {
-    window.localStorage.setItem(LOCAL_NICKNAME_KEY, sanitizeNickname(name));
+    window.localStorage.setItem(LOCAL_NICKNAME_KEY, sanitizeNickname(name, lang));
   } catch {
     // Ignore storage access errors
   }
@@ -394,16 +420,16 @@ export async function loadNickname(lang?: Language): Promise<string> {
   const raw = await loadState<string | null>(KEY_NICKNAME, null);
   if (typeof raw === 'string' && raw.trim() && !isLegacyDefaultName(raw)) {
     const clean = sanitizeNickname(raw, lang);
-    writeCachedNickname(clean);
+    writeCachedNickname(clean, lang);
     return clean;
   }
   await saveState(KEY_NICKNAME, cached);
   return cached;
 }
 
-export async function saveNickname(name: string): Promise<string> {
-  const clean = sanitizeNickname(name);
-  writeCachedNickname(clean);
+export async function saveNickname(name: string, lang?: Language): Promise<string> {
+  const clean = sanitizeNickname(name, lang);
+  writeCachedNickname(clean, lang);
   await saveState(KEY_NICKNAME, clean);
   return clean;
 }
@@ -425,12 +451,12 @@ const TIMEZONE_TO_COUNTRY: Record<string, string> = {
   'Asia/Urumqi': 'CN',
   'Asia/Kashgar': 'CN',
   'Asia/Beijing': 'CN',
-  'Asia/Macau': 'CN',
-  'Asia/Macao': 'CN',
   PRC: 'CN',
-  // Hong Kong & Taiwan
+  // Hong Kong, Macao & Taiwan
   'Asia/Hong_Kong': 'HK',
   Hongkong: 'HK',
+  'Asia/Macau': 'MO',
+  'Asia/Macao': 'MO',
   'Asia/Taipei': 'TW',
   ROC: 'TW',
   // Japan & South Korea
@@ -438,13 +464,43 @@ const TIMEZONE_TO_COUNTRY: Record<string, string> = {
   Japan: 'JP',
   'Asia/Seoul': 'KR',
   ROK: 'KR',
-  // Singapore, Malaysia, India
+  // Southeast, South & West Asia
   'Asia/Singapore': 'SG',
   Singapore: 'SG',
   'Asia/Kuala_Lumpur': 'MY',
   'Asia/Kuching': 'MY',
   'Asia/Kolkata': 'IN',
   'Asia/Calcutta': 'IN',
+  'Asia/Bangkok': 'TH',
+  'Asia/Ho_Chi_Minh': 'VN',
+  'Asia/Saigon': 'VN',
+  'Asia/Jakarta': 'ID',
+  'Asia/Makassar': 'ID',
+  'Asia/Jayapura': 'ID',
+  'Asia/Manila': 'PH',
+  'Asia/Karachi': 'PK',
+  'Asia/Dhaka': 'BD',
+  'Asia/Colombo': 'LK',
+  'Asia/Kathmandu': 'NP',
+  'Asia/Yangon': 'MM',
+  'Asia/Phnom_Penh': 'KH',
+  'Asia/Vientiane': 'LA',
+  'Asia/Brunei': 'BN',
+  'Asia/Dubai': 'AE',
+  'Asia/Riyadh': 'SA',
+  'Asia/Qatar': 'QA',
+  'Asia/Kuwait': 'KW',
+  'Asia/Bahrain': 'BH',
+  'Asia/Muscat': 'OM',
+  'Asia/Jerusalem': 'IL',
+  'Asia/Tel_Aviv': 'IL',
+  'Asia/Amman': 'JO',
+  'Asia/Beirut': 'LB',
+  'Asia/Tehran': 'IR',
+  'Asia/Baghdad': 'IQ',
+  'Asia/Almaty': 'KZ',
+  'Asia/Tashkent': 'UZ',
+  'Asia/Ulaanbaatar': 'MN',
   // Europe
   'Europe/London': 'GB',
   'Europe/Belfast': 'GB',
@@ -459,6 +515,39 @@ const TIMEZONE_TO_COUNTRY: Record<string, string> = {
   'Europe/Rome': 'IT',
   'Europe/Amsterdam': 'NL',
   'Europe/Stockholm': 'SE',
+  'Europe/Zurich': 'CH',
+  'Europe/Vienna': 'AT',
+  'Europe/Brussels': 'BE',
+  'Europe/Luxembourg': 'LU',
+  'Europe/Dublin': 'IE',
+  'Europe/Lisbon': 'PT',
+  'Europe/Warsaw': 'PL',
+  'Europe/Prague': 'CZ',
+  'Europe/Budapest': 'HU',
+  'Europe/Bucharest': 'RO',
+  'Europe/Sofia': 'BG',
+  'Europe/Athens': 'GR',
+  'Europe/Istanbul': 'TR',
+  'Asia/Istanbul': 'TR',
+  'Europe/Oslo': 'NO',
+  'Europe/Copenhagen': 'DK',
+  'Europe/Helsinki': 'FI',
+  'Atlantic/Reykjavik': 'IS',
+  'Europe/Moscow': 'RU',
+  'Europe/Kyiv': 'UA',
+  'Europe/Kiev': 'UA',
+  'Europe/Minsk': 'BY',
+  'Europe/Belgrade': 'RS',
+  'Europe/Zagreb': 'HR',
+  'Europe/Ljubljana': 'SI',
+  'Europe/Bratislava': 'SK',
+  'Europe/Tallinn': 'EE',
+  'Europe/Riga': 'LV',
+  'Europe/Vilnius': 'LT',
+  // Oceania
+  'Antarctica/Macquarie': 'AU',
+  'Pacific/Auckland': 'NZ',
+  'Pacific/Fiji': 'FJ',
   // Canada
   'America/Toronto': 'CA',
   'America/Vancouver': 'CA',
@@ -488,8 +577,6 @@ const TIMEZONE_TO_COUNTRY: Record<string, string> = {
   'America/Swift_Current': 'CA',
   'America/Creston': 'CA',
   'America/Blanc-Sablon': 'CA',
-  // Australia
-  'Antarctica/Macquarie': 'AU',
   // Brazil
   'America/Sao_Paulo': 'BR',
   'America/Fortaleza': 'BR',
@@ -507,6 +594,39 @@ const TIMEZONE_TO_COUNTRY: Record<string, string> = {
   'America/Porto_Velho': 'BR',
   'America/Rio_Branco': 'BR',
   'America/Santarem': 'BR',
+  // Latin America & Caribbean
+  'America/Mexico_City': 'MX',
+  'America/Cancun': 'MX',
+  'America/Monterrey': 'MX',
+  'America/Tijuana': 'MX',
+  'America/Argentina/Buenos_Aires': 'AR',
+  'America/Buenos_Aires': 'AR',
+  'America/Santiago': 'CL',
+  'America/Bogota': 'CO',
+  'America/Lima': 'PE',
+  'America/Caracas': 'VE',
+  'America/Guayaquil': 'EC',
+  'America/Montevideo': 'UY',
+  'America/Asuncion': 'PY',
+  'America/La_Paz': 'BO',
+  'America/Panama': 'PA',
+  'America/Costa_Rica': 'CR',
+  'America/Guatemala': 'GT',
+  'America/Havana': 'CU',
+  'America/Santo_Domingo': 'DO',
+  'America/Puerto_Rico': 'PR',
+  'America/Jamaica': 'JM',
+  // Africa
+  'Africa/Cairo': 'EG',
+  'Africa/Johannesburg': 'ZA',
+  'Africa/Lagos': 'NG',
+  'Africa/Nairobi': 'KE',
+  'Africa/Casablanca': 'MA',
+  'Africa/Algiers': 'DZ',
+  'Africa/Tunis': 'TN',
+  'Africa/Accra': 'GH',
+  'Africa/Addis_Ababa': 'ET',
+  'Africa/Dar_es_Salaam': 'TZ',
   // United States
   'America/New_York': 'US',
   'America/Chicago': 'US',
@@ -884,7 +1004,7 @@ export function computeCompletionScore(params: {
   const hintPenalty = params.hintsUsed * 1;
   const accuracyBonus = Math.max(0, 2 - mistakePenalty - hintPenalty);
 
-  const totalScore = Math.max(
+  const puzzleBaseScore = Math.max(
     1,
     Math.round((basePoints + timeBonus + accuracyBonus) * diffCfg.multiplier)
   );
@@ -894,6 +1014,464 @@ export function computeCompletionScore(params: {
     timeBonus,
     accuracyBonus,
     difficultyMultiplier: diffCfg.multiplier,
-    totalScore,
+    puzzleBaseScore,
+    perfectBonus: 0,
+    isPerfect: params.mistakes === 0 && params.hintsUsed === 0,
+    streakCount: 0,
+    streakBonusPercent: 0,
+    streakBonus: 0,
+    dailyFirstWinBonus: 0,
+    isDailyFirstWin: false,
+    achievementBonus: 0,
+    newlyUnlockedAchievements: [],
+    totalScore: puzzleBaseScore,
   };
+}
+
+// ============================================================================
+// Mid-game Auto-Save & Multi-Mode Resume ("断点续玩")
+// Keyed by `${variant}_${size}_${difficulty}` (e.g. `classic_9_easy`)
+// ============================================================================
+
+const LOCAL_SAVE_PREFIX = 'sudoku_save_';
+const LOCAL_SAVE_INDEX_KEY = 'sudoku_save_index_v1';
+const KEY_SAVE_INDEX = 'sudoku_save_index_v1';
+const MAX_HISTORY_SAVED = 200;
+
+export function makeSaveModeKey(
+  variant: VariantId,
+  size: GridSize,
+  difficulty: DifficultyId
+): string {
+  const vCfg = getVariantConfig(variant);
+  const effectiveSize = vCfg.supportsSizes ? size : vCfg.defaultSize;
+  return `${variant}_${effectiveSize}_${difficulty}`;
+}
+
+function isValidNumberGrid(raw: unknown, rows: number, cols: number): raw is number[][] {
+  if (!Array.isArray(raw) || raw.length !== rows) return false;
+  for (let r = 0; r < rows; r++) {
+    const row = raw[r];
+    if (!Array.isArray(row) || row.length !== cols) return false;
+    for (let c = 0; c < cols; c++) {
+      if (typeof row[c] !== 'number' || !Number.isFinite(row[c])) return false;
+    }
+  }
+  return true;
+}
+
+function sanitizeNotesGrid(
+  raw: unknown,
+  rows: number,
+  cols: number,
+  maxDigit: number
+): number[][][] {
+  const out: number[][][] = [];
+  for (let r = 0; r < rows; r++) {
+    const rowOut: number[][] = [];
+    const rawRow = Array.isArray(raw) && Array.isArray(raw[r]) ? (raw[r] as unknown[]) : [];
+    for (let c = 0; c < cols; c++) {
+      const cell = rawRow[c];
+      if (Array.isArray(cell)) {
+        const cleanCell: number[] = [];
+        for (const n of cell) {
+          if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= maxDigit) {
+            if (!cleanCell.includes(n)) cleanCell.push(n);
+          }
+        }
+        rowOut.push(cleanCell);
+      } else {
+        rowOut.push([]);
+      }
+    }
+    out.push(rowOut);
+  }
+  return out;
+}
+
+function sanitizeWrongMask(
+  raw: unknown,
+  board: number[][],
+  solution: number[][],
+  rows: number,
+  cols: number
+): boolean[][] {
+  const out: boolean[][] = [];
+  for (let r = 0; r < rows; r++) {
+    const rowOut: boolean[] = [];
+    const rawRow = Array.isArray(raw) && Array.isArray(raw[r]) ? (raw[r] as unknown[]) : null;
+    for (let c = 0; c < cols; c++) {
+      if (rawRow && typeof rawRow[c] === 'boolean') {
+        rowOut.push(rawRow[c] as boolean);
+      } else {
+        const v = board[r][c];
+        rowOut.push(v > 0 && v !== solution[r][c]);
+      }
+    }
+    out.push(rowOut);
+  }
+  return out;
+}
+
+function sanitizeHistory(raw: unknown, rows: number, cols: number): MoveRecord[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MoveRecord[] = [];
+  const slice = raw.slice(-MAX_HISTORY_SAVED);
+  for (const item of slice) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    if (
+      typeof rec.row !== 'number' ||
+      typeof rec.col !== 'number' ||
+      rec.row < 0 ||
+      rec.row >= rows ||
+      rec.col < 0 ||
+      rec.col >= cols ||
+      typeof rec.prevValue !== 'number' ||
+      typeof rec.newValue !== 'number'
+    ) {
+      continue;
+    }
+    const prevNotes = Array.isArray(rec.prevNotes)
+      ? rec.prevNotes.filter((n): n is number => typeof n === 'number' && Number.isInteger(n))
+      : [];
+    const newNotes = Array.isArray(rec.newNotes)
+      ? rec.newNotes.filter((n): n is number => typeof n === 'number' && Number.isInteger(n))
+      : [];
+    const clearedPeerNotes: Array<{ row: number; col: number; digit: number }> = [];
+    if (Array.isArray(rec.clearedPeerNotes)) {
+      for (const p of rec.clearedPeerNotes) {
+        if (
+          p &&
+          typeof p === 'object' &&
+          typeof (p as Record<string, unknown>).row === 'number' &&
+          typeof (p as Record<string, unknown>).col === 'number' &&
+          typeof (p as Record<string, unknown>).digit === 'number'
+        ) {
+          const pr = (p as { row: number; col: number; digit: number }).row;
+          const pc = (p as { row: number; col: number; digit: number }).col;
+          const pd = (p as { row: number; col: number; digit: number }).digit;
+          if (pr >= 0 && pr < rows && pc >= 0 && pc < cols) {
+            clearedPeerNotes.push({ row: pr, col: pc, digit: pd });
+          }
+        }
+      }
+    }
+    out.push({
+      row: Math.floor(rec.row),
+      col: Math.floor(rec.col),
+      prevValue: Math.floor(rec.prevValue),
+      prevNotes,
+      newValue: Math.floor(rec.newValue),
+      newNotes,
+      wasCorrect: Boolean(rec.wasCorrect),
+      clearedPeerNotes,
+    });
+  }
+  return out;
+}
+
+export function sanitizeSavedGame(raw: unknown): SavedGameState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+
+  if (typeof obj.variant !== 'string' || !VALID_VARIANT_IDS.has(obj.variant)) return null;
+  if (typeof obj.difficulty !== 'string' || !VALID_DIFFICULTY_IDS.has(obj.difficulty)) return null;
+  const variant = obj.variant as VariantId;
+  const difficulty = obj.difficulty as DifficultyId;
+  const vCfg = getVariantConfig(variant);
+  const size: GridSize =
+    vCfg.supportsSizes && typeof obj.size === 'number' && VALID_GRID_SIZES.has(obj.size)
+      ? (obj.size as GridSize)
+      : vCfg.defaultSize;
+
+  const rawPuzzle = obj.puzzle;
+  if (!rawPuzzle || typeof rawPuzzle !== 'object' || Array.isArray(rawPuzzle)) return null;
+  const p = rawPuzzle as Partial<PuzzleData>;
+  const rows = typeof p.rows === 'number' && Number.isInteger(p.rows) && p.rows >= 4 && p.rows <= 25 ? p.rows : 0;
+  const cols = typeof p.cols === 'number' && Number.isInteger(p.cols) && p.cols >= 4 && p.cols <= 25 ? p.cols : 0;
+  if (rows === 0 || cols === 0) return null;
+
+  if (!isValidNumberGrid(p.solution, rows, cols)) return null;
+  if (!isValidNumberGrid(p.givens, rows, cols)) return null;
+  if (!isValidNumberGrid(obj.board, rows, cols)) return null;
+
+  const maxDigit =
+    typeof p.maxDigit === 'number' && Number.isInteger(p.maxDigit) && p.maxDigit >= 4 && p.maxDigit <= 16
+      ? p.maxDigit
+      : size;
+  const boxRows =
+    typeof p.boxRows === 'number' && Number.isInteger(p.boxRows) && p.boxRows >= 1 ? p.boxRows : 3;
+  const boxCols =
+    typeof p.boxCols === 'number' && Number.isInteger(p.boxCols) && p.boxCols >= 1 ? p.boxCols : 3;
+  const totalBlanks =
+    typeof p.totalBlanks === 'number' && Number.isFinite(p.totalBlanks) && p.totalBlanks > 0
+      ? Math.floor(p.totalBlanks)
+      : Math.max(1, rows * cols);
+
+  const stage =
+    typeof p.stage === 'number' && Number.isFinite(p.stage) && p.stage >= 1
+      ? Math.floor(p.stage)
+      : typeof obj.stage === 'number' && Number.isFinite(obj.stage) && obj.stage >= 1
+        ? Math.floor(obj.stage)
+        : 1;
+
+  const puzzle: PuzzleData = {
+    ...(p as PuzzleData),
+    variant,
+    size,
+    rows,
+    cols,
+    maxDigit,
+    boxRows,
+    boxCols,
+    difficulty,
+    solution: p.solution.map((r) => r.slice()),
+    givens: p.givens.map((r) => r.slice()),
+    totalBlanks,
+    stage,
+    difficultyRating:
+      typeof p.difficultyRating === 'number' && Number.isFinite(p.difficultyRating)
+        ? p.difficultyRating
+        : 0,
+  };
+
+  const board = obj.board.map((r) => r.slice());
+  const notes = sanitizeNotesGrid(obj.notes, rows, cols, maxDigit);
+  const wrongMask = sanitizeWrongMask(obj.wrongMask, board, puzzle.solution, rows, cols);
+  const history = sanitizeHistory(obj.history, rows, cols);
+
+  // Recompute filledCount accurately from board/givens/solution
+  let filledCount = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (puzzle.activeMask && !puzzle.activeMask[r]?.[c]) continue;
+      if (
+        puzzle.givens[r][c] === 0 &&
+        board[r][c] === puzzle.solution[r][c] &&
+        !wrongMask[r][c]
+      ) {
+        filledCount++;
+      }
+    }
+  }
+
+  // If already completely solved, do not treat as an unfinished save
+  if (filledCount >= totalBlanks) return null;
+
+  const defaultMaxMistakes = variant === 'samurai' ? 5 : 3;
+  const defaultHints = variant === 'samurai' ? 5 : 3;
+
+  const mistakes =
+    typeof obj.mistakes === 'number' && Number.isFinite(obj.mistakes) && obj.mistakes >= 0
+      ? Math.floor(obj.mistakes)
+      : 0;
+  const maxMistakes =
+    typeof obj.maxMistakes === 'number' &&
+    Number.isFinite(obj.maxMistakes) &&
+    obj.maxMistakes >= defaultMaxMistakes
+      ? Math.floor(obj.maxMistakes)
+      : defaultMaxMistakes;
+  if (mistakes >= maxMistakes) return null;
+
+  const elapsedSeconds =
+    typeof obj.elapsedSeconds === 'number' &&
+    Number.isFinite(obj.elapsedSeconds) &&
+    obj.elapsedSeconds >= 0
+      ? obj.elapsedSeconds
+      : 0;
+  const hintsLeft =
+    typeof obj.hintsLeft === 'number' && Number.isFinite(obj.hintsLeft) && obj.hintsLeft >= 0
+      ? Math.floor(obj.hintsLeft)
+      : defaultHints;
+  const hintsUsed =
+    typeof obj.hintsUsed === 'number' && Number.isFinite(obj.hintsUsed) && obj.hintsUsed >= 0
+      ? Math.floor(obj.hintsUsed)
+      : 0;
+  const selectedRow =
+    typeof obj.selectedRow === 'number' &&
+    Number.isInteger(obj.selectedRow) &&
+    obj.selectedRow >= 0 &&
+    obj.selectedRow < rows
+      ? obj.selectedRow
+      : 0;
+  const selectedCol =
+    typeof obj.selectedCol === 'number' &&
+    Number.isInteger(obj.selectedCol) &&
+    obj.selectedCol >= 0 &&
+    obj.selectedCol < cols
+      ? obj.selectedCol
+      : 0;
+  const completedUnits = Array.isArray(obj.completedUnits)
+    ? obj.completedUnits.filter((u): u is string => typeof u === 'string')
+    : [];
+  const updatedAt =
+    typeof obj.updatedAt === 'number' && Number.isFinite(obj.updatedAt) && obj.updatedAt > 0
+      ? obj.updatedAt
+      : Date.now();
+  const progressPercent = Math.min(
+    99,
+    Math.max(0, Math.round((filledCount / Math.max(1, totalBlanks)) * 100))
+  );
+  const modeKey = makeSaveModeKey(variant, size, difficulty);
+
+  return {
+    version: 1,
+    modeKey,
+    variant,
+    size,
+    difficulty,
+    stage,
+    puzzle,
+    board,
+    notes,
+    wrongMask,
+    history,
+    elapsedSeconds,
+    mistakes,
+    maxMistakes,
+    hintsLeft,
+    hintsUsed,
+    selectedRow,
+    selectedCol,
+    completedUnits,
+    filledCount,
+    totalBlanks,
+    progressPercent,
+    updatedAt,
+  };
+}
+
+function readLocalSaveIndex(): string[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SAVE_INDEX_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (Array.isArray(parsed)) {
+      return parsed.filter((k): k is string => typeof k === 'string' && k.length > 0);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return [];
+}
+
+function writeLocalSaveIndex(keys: string[]): void {
+  const unique = Array.from(new Set(keys));
+  try {
+    window.localStorage.setItem(LOCAL_SAVE_INDEX_KEY, JSON.stringify(unique));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readLocalSavedGame(modeKey: string): SavedGameState | null {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_SAVE_PREFIX + modeKey);
+    if (!raw) return null;
+    return sanitizeSavedGame(JSON.parse(raw) as unknown);
+  } catch {
+    return null;
+  }
+}
+
+export function readAllLocalSavedGames(): SavedGameState[] {
+  const foundKeys = new Set<string>(readLocalSaveIndex());
+  try {
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      if (k && k.startsWith(LOCAL_SAVE_PREFIX) && k !== LOCAL_SAVE_INDEX_KEY) {
+        foundKeys.add(k.slice(LOCAL_SAVE_PREFIX.length));
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+
+  const saves: SavedGameState[] = [];
+  const validKeys: string[] = [];
+  for (const modeKey of foundKeys) {
+    const save = readLocalSavedGame(modeKey);
+    if (save) {
+      saves.push(save);
+      validKeys.push(save.modeKey);
+    }
+  }
+  if (validKeys.length !== foundKeys.size) {
+    writeLocalSaveIndex(validKeys);
+  }
+  return saves.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function writeLocalSavedGame(save: SavedGameState): void {
+  const trimmed: SavedGameState = {
+    ...save,
+    history: save.history.slice(-MAX_HISTORY_SAVED),
+  };
+  const storageKey = LOCAL_SAVE_PREFIX + trimmed.modeKey;
+  const index = readLocalSaveIndex();
+  if (!index.includes(trimmed.modeKey)) {
+    index.push(trimmed.modeKey);
+  }
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(trimmed));
+    writeLocalSaveIndex(index);
+  } catch {
+    // Ignore storage quota or sandbox errors
+  }
+  void saveState(storageKey, trimmed);
+  void saveState(KEY_SAVE_INDEX, index);
+}
+
+export function deleteLocalSavedGame(modeKey: string): void {
+  const storageKey = LOCAL_SAVE_PREFIX + modeKey;
+  const index = readLocalSaveIndex().filter((k) => k !== modeKey);
+  try {
+    window.localStorage.removeItem(storageKey);
+    writeLocalSaveIndex(index);
+  } catch {
+    // Ignore storage errors
+  }
+  void deleteState(storageKey);
+  void saveState(KEY_SAVE_INDEX, index);
+}
+
+export async function loadAllSavedGames(): Promise<SavedGameState[]> {
+  const byKey = new Map<string, SavedGameState>();
+  for (const local of readAllLocalSavedGames()) {
+    byKey.set(local.modeKey, local);
+  }
+
+  try {
+    const remoteIndex = await loadState<string[] | null>(KEY_SAVE_INDEX, null);
+    if (Array.isArray(remoteIndex) && remoteIndex.length > 0) {
+      const uniqueKeys = Array.from(
+        new Set(remoteIndex.filter((k): k is string => typeof k === 'string' && k.length > 0))
+      ).slice(0, 32);
+      const loaded = await Promise.all(
+        uniqueKeys.map((k) => loadState<unknown>(LOCAL_SAVE_PREFIX + k, null))
+      );
+      for (const raw of loaded) {
+        const clean = sanitizeSavedGame(raw);
+        if (!clean) continue;
+        const existing = byKey.get(clean.modeKey);
+        if (!existing || clean.updatedAt > existing.updatedAt) {
+          byKey.set(clean.modeKey, clean);
+          try {
+            window.localStorage.setItem(
+              LOCAL_SAVE_PREFIX + clean.modeKey,
+              JSON.stringify(clean)
+            );
+          } catch {
+            // Ignore local cache write errors
+          }
+        }
+      }
+      writeLocalSaveIndex(Array.from(byKey.keys()));
+    }
+  } catch {
+    // Fall back cleanly to local saves
+  }
+
+  return Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt);
 }

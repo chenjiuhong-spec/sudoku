@@ -129,6 +129,7 @@ export interface CountryOption {
 }
 
 export const COUNTRIES: CountryOption[] = [
+  // Featured / popular Sudoku regions first
   { code: 'CN', flag: '🇨🇳', nameEn: 'China', nameZh: '中国' },
   { code: 'US', flag: '🇺🇸', nameEn: 'United States', nameZh: '美国' },
   { code: 'JP', flag: '🇯🇵', nameEn: 'Japan', nameZh: '日本' },
@@ -148,12 +149,197 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'IN', flag: '🇮🇳', nameEn: 'India', nameZh: '印度' },
   { code: 'NL', flag: '🇳🇱', nameEn: 'Netherlands', nameZh: '荷兰' },
   { code: 'SE', flag: '🇸🇪', nameEn: 'Sweden', nameZh: '瑞典' },
+  // All other countries and regions (A–Z)
+  { code: 'AF', flag: '🇦🇫', nameEn: 'Afghanistan', nameZh: '阿富汗' },
+  { code: 'AL', flag: '🇦🇱', nameEn: 'Albania', nameZh: '阿尔巴尼亚' },
+  { code: 'DZ', flag: '🇩🇿', nameEn: 'Algeria', nameZh: '阿尔及利亚' },
+  { code: 'AD', flag: '🇦🇩', nameEn: 'Andorra', nameZh: '安道尔' },
+  { code: 'AO', flag: '🇦🇴', nameEn: 'Angola', nameZh: '安哥拉' },
+  { code: 'AG', flag: '🇦🇬', nameEn: 'Antigua & Barbuda', nameZh: '安提瓜和巴布达' },
+  { code: 'AR', flag: '🇦🇷', nameEn: 'Argentina', nameZh: '阿根廷' },
+  { code: 'AM', flag: '🇦🇲', nameEn: 'Armenia', nameZh: '亚美尼亚' },
+  { code: 'AT', flag: '🇦🇹', nameEn: 'Austria', nameZh: '奥地利' },
+  { code: 'AZ', flag: '🇦🇿', nameEn: 'Azerbaijan', nameZh: '阿塞拜疆' },
+  { code: 'BS', flag: '🇧🇸', nameEn: 'Bahamas', nameZh: '巴哈马' },
+  { code: 'BH', flag: '🇧🇭', nameEn: 'Bahrain', nameZh: '巴林' },
+  { code: 'BD', flag: '🇧🇩', nameEn: 'Bangladesh', nameZh: '孟加拉国' },
+  { code: 'BB', flag: '🇧🇧', nameEn: 'Barbados', nameZh: '巴巴多斯' },
+  { code: 'BY', flag: '🇧🇾', nameEn: 'Belarus', nameZh: '白俄罗斯' },
+  { code: 'BE', flag: '🇧🇪', nameEn: 'Belgium', nameZh: '比利时' },
+  { code: 'BZ', flag: '🇧🇿', nameEn: 'Belize', nameZh: '伯利兹' },
+  { code: 'BJ', flag: '🇧🇯', nameEn: 'Benin', nameZh: '贝宁' },
+  { code: 'BT', flag: '🇧🇹', nameEn: 'Bhutan', nameZh: '不丹' },
+  { code: 'BO', flag: '🇧🇴', nameEn: 'Bolivia', nameZh: '玻利维亚' },
+  { code: 'BA', flag: '🇧🇦', nameEn: 'Bosnia & Herz.', nameZh: '波黑' },
+  { code: 'BW', flag: '🇧🇼', nameEn: 'Botswana', nameZh: '博茨瓦纳' },
+  { code: 'BN', flag: '🇧🇳', nameEn: 'Brunei', nameZh: '文莱' },
+  { code: 'BG', flag: '🇧🇬', nameEn: 'Bulgaria', nameZh: '保加利亚' },
+  { code: 'BF', flag: '🇧🇫', nameEn: 'Burkina Faso', nameZh: '布基纳法索' },
+  { code: 'BI', flag: '🇧🇮', nameEn: 'Burundi', nameZh: '布隆迪' },
+  { code: 'CV', flag: '🇨🇻', nameEn: 'Cabo Verde', nameZh: '佛得角' },
+  { code: 'KH', flag: '🇰🇭', nameEn: 'Cambodia', nameZh: '柬埔寨' },
+  { code: 'CM', flag: '🇨🇲', nameEn: 'Cameroon', nameZh: '喀麦隆' },
+  { code: 'CF', flag: '🇨🇫', nameEn: 'Central African Rep.', nameZh: '中非' },
+  { code: 'TD', flag: '🇹🇩', nameEn: 'Chad', nameZh: '乍得' },
+  { code: 'CL', flag: '🇨🇱', nameEn: 'Chile', nameZh: '智利' },
+  { code: 'CO', flag: '🇨🇴', nameEn: 'Colombia', nameZh: '哥伦比亚' },
+  { code: 'KM', flag: '🇰🇲', nameEn: 'Comoros', nameZh: '科摩罗' },
+  { code: 'CG', flag: '🇨🇬', nameEn: 'Congo', nameZh: '刚果（布）' },
+  { code: 'CD', flag: '🇨🇩', nameEn: 'DR Congo', nameZh: '刚果（金）' },
+  { code: 'CR', flag: '🇨🇷', nameEn: 'Costa Rica', nameZh: '哥斯达黎加' },
+  { code: 'CI', flag: '🇨🇮', nameEn: "Côte d'Ivoire", nameZh: '科特迪瓦' },
+  { code: 'HR', flag: '🇭🇷', nameEn: 'Croatia', nameZh: '克罗地亚' },
+  { code: 'CU', flag: '🇨🇺', nameEn: 'Cuba', nameZh: '古巴' },
+  { code: 'CY', flag: '🇨🇾', nameEn: 'Cyprus', nameZh: '塞浦路斯' },
+  { code: 'CZ', flag: '🇨🇿', nameEn: 'Czechia', nameZh: '捷克' },
+  { code: 'DK', flag: '🇩🇰', nameEn: 'Denmark', nameZh: '丹麦' },
+  { code: 'DJ', flag: '🇩🇯', nameEn: 'Djibouti', nameZh: '吉布提' },
+  { code: 'DM', flag: '🇩🇲', nameEn: 'Dominica', nameZh: '多米尼克' },
+  { code: 'DO', flag: '🇩🇴', nameEn: 'Dominican Rep.', nameZh: '多米尼加' },
+  { code: 'EC', flag: '🇪🇨', nameEn: 'Ecuador', nameZh: '厄瓜多尔' },
+  { code: 'EG', flag: '🇪🇬', nameEn: 'Egypt', nameZh: '埃及' },
+  { code: 'SV', flag: '🇸🇻', nameEn: 'El Salvador', nameZh: '萨尔瓦多' },
+  { code: 'GQ', flag: '🇬🇶', nameEn: 'Equatorial Guinea', nameZh: '赤道几内亚' },
+  { code: 'ER', flag: '🇪🇷', nameEn: 'Eritrea', nameZh: '厄立特里亚' },
+  { code: 'EE', flag: '🇪🇪', nameEn: 'Estonia', nameZh: '爱沙尼亚' },
+  { code: 'SZ', flag: '🇸🇿', nameEn: 'Eswatini', nameZh: '斯威士兰' },
+  { code: 'ET', flag: '🇪🇹', nameEn: 'Ethiopia', nameZh: '埃塞俄比亚' },
+  { code: 'FJ', flag: '🇫🇯', nameEn: 'Fiji', nameZh: '斐济' },
+  { code: 'FI', flag: '🇫🇮', nameEn: 'Finland', nameZh: '芬兰' },
+  { code: 'GA', flag: '🇬🇦', nameEn: 'Gabon', nameZh: '加蓬' },
+  { code: 'GM', flag: '🇬🇲', nameEn: 'Gambia', nameZh: '冈比亚' },
+  { code: 'GE', flag: '🇬🇪', nameEn: 'Georgia', nameZh: '格鲁吉亚' },
+  { code: 'GH', flag: '🇬🇭', nameEn: 'Ghana', nameZh: '加纳' },
+  { code: 'GR', flag: '🇬🇷', nameEn: 'Greece', nameZh: '希腊' },
+  { code: 'GD', flag: '🇬🇩', nameEn: 'Grenada', nameZh: '格林纳达' },
+  { code: 'GT', flag: '🇬🇹', nameEn: 'Guatemala', nameZh: '危地马拉' },
+  { code: 'GN', flag: '🇬🇳', nameEn: 'Guinea', nameZh: '几内亚' },
+  { code: 'GW', flag: '🇬🇼', nameEn: 'Guinea-Bissau', nameZh: '几内亚比绍' },
+  { code: 'GY', flag: '🇬🇾', nameEn: 'Guyana', nameZh: '圭亚那' },
+  { code: 'HT', flag: '🇭🇹', nameEn: 'Haiti', nameZh: '海地' },
+  { code: 'HN', flag: '🇭🇳', nameEn: 'Honduras', nameZh: '洪都拉斯' },
+  { code: 'HU', flag: '🇭🇺', nameEn: 'Hungary', nameZh: '匈牙利' },
+  { code: 'IS', flag: '🇮🇸', nameEn: 'Iceland', nameZh: '冰岛' },
+  { code: 'ID', flag: '🇮🇩', nameEn: 'Indonesia', nameZh: '印度尼西亚' },
+  { code: 'IR', flag: '🇮🇷', nameEn: 'Iran', nameZh: '伊朗' },
+  { code: 'IQ', flag: '🇮🇶', nameEn: 'Iraq', nameZh: '伊拉克' },
+  { code: 'IE', flag: '🇮🇪', nameEn: 'Ireland', nameZh: '爱尔兰' },
+  { code: 'IL', flag: '🇮🇱', nameEn: 'Israel', nameZh: '以色列' },
+  { code: 'JM', flag: '🇯🇲', nameEn: 'Jamaica', nameZh: '牙买加' },
+  { code: 'JO', flag: '🇯🇴', nameEn: 'Jordan', nameZh: '约旦' },
+  { code: 'KZ', flag: '🇰🇿', nameEn: 'Kazakhstan', nameZh: '哈萨克斯坦' },
+  { code: 'KE', flag: '🇰🇪', nameEn: 'Kenya', nameZh: '肯尼亚' },
+  { code: 'KI', flag: '🇰🇮', nameEn: 'Kiribati', nameZh: '基里巴斯' },
+  { code: 'KP', flag: '🇰🇵', nameEn: 'North Korea', nameZh: '朝鲜' },
+  { code: 'KW', flag: '🇰🇼', nameEn: 'Kuwait', nameZh: '科威特' },
+  { code: 'KG', flag: '🇰🇬', nameEn: 'Kyrgyzstan', nameZh: '吉尔吉斯斯坦' },
+  { code: 'LA', flag: '🇱🇦', nameEn: 'Laos', nameZh: '老挝' },
+  { code: 'LV', flag: '🇱🇻', nameEn: 'Latvia', nameZh: '拉脱维亚' },
+  { code: 'LB', flag: '🇱🇧', nameEn: 'Lebanon', nameZh: '黎巴嫩' },
+  { code: 'LS', flag: '🇱🇸', nameEn: 'Lesotho', nameZh: '莱索托' },
+  { code: 'LR', flag: '🇱🇷', nameEn: 'Liberia', nameZh: '利比里亚' },
+  { code: 'LY', flag: '🇱🇾', nameEn: 'Libya', nameZh: '利比亚' },
+  { code: 'LI', flag: '🇱🇮', nameEn: 'Liechtenstein', nameZh: '列支敦士登' },
+  { code: 'LT', flag: '🇱🇹', nameEn: 'Lithuania', nameZh: '立陶宛' },
+  { code: 'LU', flag: '🇱🇺', nameEn: 'Luxembourg', nameZh: '卢森堡' },
+  { code: 'MO', flag: '🇲🇴', nameEn: 'Macao', nameZh: '中国澳门' },
+  { code: 'MG', flag: '🇲🇬', nameEn: 'Madagascar', nameZh: '马达加斯加' },
+  { code: 'MW', flag: '🇲🇼', nameEn: 'Malawi', nameZh: '马拉维' },
+  { code: 'MV', flag: '🇲🇻', nameEn: 'Maldives', nameZh: '马尔代夫' },
+  { code: 'ML', flag: '🇲🇱', nameEn: 'Mali', nameZh: '马里' },
+  { code: 'MT', flag: '🇲🇹', nameEn: 'Malta', nameZh: '马耳他' },
+  { code: 'MH', flag: '🇲🇭', nameEn: 'Marshall Islands', nameZh: '马绍尔群岛' },
+  { code: 'MR', flag: '🇲🇷', nameEn: 'Mauritania', nameZh: '毛里塔尼亚' },
+  { code: 'MU', flag: '🇲🇺', nameEn: 'Mauritius', nameZh: '毛里求斯' },
+  { code: 'MX', flag: '🇲🇽', nameEn: 'Mexico', nameZh: '墨西哥' },
+  { code: 'FM', flag: '🇫🇲', nameEn: 'Micronesia', nameZh: '密克罗尼西亚' },
+  { code: 'MD', flag: '🇲🇩', nameEn: 'Moldova', nameZh: '摩尔多瓦' },
+  { code: 'MC', flag: '🇲🇨', nameEn: 'Monaco', nameZh: '摩纳哥' },
+  { code: 'MN', flag: '🇲🇳', nameEn: 'Mongolia', nameZh: '蒙古' },
+  { code: 'ME', flag: '🇲🇪', nameEn: 'Montenegro', nameZh: '黑山' },
+  { code: 'MA', flag: '🇲🇦', nameEn: 'Morocco', nameZh: '摩洛哥' },
+  { code: 'MZ', flag: '🇲🇿', nameEn: 'Mozambique', nameZh: '莫桑比克' },
+  { code: 'MM', flag: '🇲🇲', nameEn: 'Myanmar', nameZh: '缅甸' },
+  { code: 'NA', flag: '🇳🇦', nameEn: 'Namibia', nameZh: '纳米比亚' },
+  { code: 'NR', flag: '🇳🇷', nameEn: 'Nauru', nameZh: '瑙鲁' },
+  { code: 'NP', flag: '🇳🇵', nameEn: 'Nepal', nameZh: '尼泊尔' },
+  { code: 'NZ', flag: '🇳🇿', nameEn: 'New Zealand', nameZh: '新西兰' },
+  { code: 'NI', flag: '🇳🇮', nameEn: 'Nicaragua', nameZh: '尼加拉瓜' },
+  { code: 'NE', flag: '🇳🇪', nameEn: 'Niger', nameZh: '尼日尔' },
+  { code: 'NG', flag: '🇳🇬', nameEn: 'Nigeria', nameZh: '尼日利亚' },
+  { code: 'MK', flag: '🇲🇰', nameEn: 'North Macedonia', nameZh: '北马其顿' },
+  { code: 'NO', flag: '🇳🇴', nameEn: 'Norway', nameZh: '挪威' },
+  { code: 'OM', flag: '🇴🇲', nameEn: 'Oman', nameZh: '阿曼' },
+  { code: 'PK', flag: '🇵🇰', nameEn: 'Pakistan', nameZh: '巴基斯坦' },
+  { code: 'PW', flag: '🇵🇼', nameEn: 'Palau', nameZh: '帕劳' },
+  { code: 'PS', flag: '🇵🇸', nameEn: 'Palestine', nameZh: '巴勒斯坦' },
+  { code: 'PA', flag: '🇵🇦', nameEn: 'Panama', nameZh: '巴拿马' },
+  { code: 'PG', flag: '🇵🇬', nameEn: 'Papua New Guinea', nameZh: '巴布亚新几内亚' },
+  { code: 'PY', flag: '🇵🇾', nameEn: 'Paraguay', nameZh: '巴拉圭' },
+  { code: 'PE', flag: '🇵🇪', nameEn: 'Peru', nameZh: '秘鲁' },
+  { code: 'PH', flag: '🇵🇭', nameEn: 'Philippines', nameZh: '菲律宾' },
+  { code: 'PL', flag: '🇵🇱', nameEn: 'Poland', nameZh: '波兰' },
+  { code: 'PT', flag: '🇵🇹', nameEn: 'Portugal', nameZh: '葡萄牙' },
+  { code: 'PR', flag: '🇵🇷', nameEn: 'Puerto Rico', nameZh: '波多黎各' },
+  { code: 'QA', flag: '🇶🇦', nameEn: 'Qatar', nameZh: '卡塔尔' },
+  { code: 'RO', flag: '🇷🇴', nameEn: 'Romania', nameZh: '罗马尼亚' },
+  { code: 'RU', flag: '🇷🇺', nameEn: 'Russia', nameZh: '俄罗斯' },
+  { code: 'RW', flag: '🇷🇼', nameEn: 'Rwanda', nameZh: '卢旺达' },
+  { code: 'KN', flag: '🇰🇳', nameEn: 'St. Kitts & Nevis', nameZh: '圣基茨和尼维斯' },
+  { code: 'LC', flag: '🇱🇨', nameEn: 'Saint Lucia', nameZh: '圣卢西亚' },
+  { code: 'VC', flag: '🇻🇨', nameEn: 'St. Vincent', nameZh: '圣文森特和格林纳丁斯' },
+  { code: 'WS', flag: '🇼🇸', nameEn: 'Samoa', nameZh: '萨摩亚' },
+  { code: 'SM', flag: '🇸🇲', nameEn: 'San Marino', nameZh: '圣马力诺' },
+  { code: 'ST', flag: '🇸🇹', nameEn: 'São Tomé & Príncipe', nameZh: '圣多美和普林西比' },
+  { code: 'SA', flag: '🇸🇦', nameEn: 'Saudi Arabia', nameZh: '沙特阿拉伯' },
+  { code: 'SN', flag: '🇸🇳', nameEn: 'Senegal', nameZh: '塞内加尔' },
+  { code: 'RS', flag: '🇷🇸', nameEn: 'Serbia', nameZh: '塞尔维亚' },
+  { code: 'SC', flag: '🇸🇨', nameEn: 'Seychelles', nameZh: '塞舌尔' },
+  { code: 'SL', flag: '🇸🇱', nameEn: 'Sierra Leone', nameZh: '塞拉利昂' },
+  { code: 'SK', flag: '🇸🇰', nameEn: 'Slovakia', nameZh: '斯洛伐克' },
+  { code: 'SI', flag: '🇸🇮', nameEn: 'Slovenia', nameZh: '斯洛文尼亚' },
+  { code: 'SB', flag: '🇸🇧', nameEn: 'Solomon Islands', nameZh: '所罗门群岛' },
+  { code: 'SO', flag: '🇸🇴', nameEn: 'Somalia', nameZh: '索马里' },
+  { code: 'ZA', flag: '🇿🇦', nameEn: 'South Africa', nameZh: '南非' },
+  { code: 'SS', flag: '🇸🇸', nameEn: 'South Sudan', nameZh: '南苏丹' },
+  { code: 'LK', flag: '🇱🇰', nameEn: 'Sri Lanka', nameZh: '斯里兰卡' },
+  { code: 'SD', flag: '🇸🇩', nameEn: 'Sudan', nameZh: '苏丹' },
+  { code: 'SR', flag: '🇸🇷', nameEn: 'Suriname', nameZh: '苏里南' },
+  { code: 'CH', flag: '🇨🇭', nameEn: 'Switzerland', nameZh: '瑞士' },
+  { code: 'SY', flag: '🇸🇾', nameEn: 'Syria', nameZh: '叙利亚' },
+  { code: 'TJ', flag: '🇹🇯', nameEn: 'Tajikistan', nameZh: '塔吉克斯坦' },
+  { code: 'TZ', flag: '🇹🇿', nameEn: 'Tanzania', nameZh: '坦桑尼亚' },
+  { code: 'TH', flag: '🇹🇭', nameEn: 'Thailand', nameZh: '泰国' },
+  { code: 'TL', flag: '🇹🇱', nameEn: 'Timor-Leste', nameZh: '东帝汶' },
+  { code: 'TG', flag: '🇹🇬', nameEn: 'Togo', nameZh: '多哥' },
+  { code: 'TO', flag: '🇹🇴', nameEn: 'Tonga', nameZh: '汤加' },
+  { code: 'TT', flag: '🇹🇹', nameEn: 'Trinidad & Tobago', nameZh: '特立尼达和多巴哥' },
+  { code: 'TN', flag: '🇹🇳', nameEn: 'Tunisia', nameZh: '突尼斯' },
+  { code: 'TR', flag: '🇹🇷', nameEn: 'Türkiye', nameZh: '土耳其' },
+  { code: 'TM', flag: '🇹🇲', nameEn: 'Turkmenistan', nameZh: '土库曼斯坦' },
+  { code: 'TV', flag: '🇹🇻', nameEn: 'Tuvalu', nameZh: '图瓦卢' },
+  { code: 'UG', flag: '🇺🇬', nameEn: 'Uganda', nameZh: '乌干达' },
+  { code: 'UA', flag: '🇺🇦', nameEn: 'Ukraine', nameZh: '乌克兰' },
+  { code: 'AE', flag: '🇦🇪', nameEn: 'UAE', nameZh: '阿联酋' },
+  { code: 'UY', flag: '🇺🇾', nameEn: 'Uruguay', nameZh: '乌拉圭' },
+  { code: 'UZ', flag: '🇺🇿', nameEn: 'Uzbekistan', nameZh: '乌兹别克斯坦' },
+  { code: 'VU', flag: '🇻🇺', nameEn: 'Vanuatu', nameZh: '瓦努阿图' },
+  { code: 'VA', flag: '🇻🇦', nameEn: 'Vatican City', nameZh: '梵蒂冈' },
+  { code: 'VE', flag: '🇻🇪', nameEn: 'Venezuela', nameZh: '委内瑞拉' },
+  { code: 'VN', flag: '🇻🇳', nameEn: 'Vietnam', nameZh: '越南' },
+  { code: 'YE', flag: '🇾🇪', nameEn: 'Yemen', nameZh: '也门' },
+  { code: 'ZM', flag: '🇿🇲', nameEn: 'Zambia', nameZh: '赞比亚' },
+  { code: 'ZW', flag: '🇿🇼', nameEn: 'Zimbabwe', nameZh: '津巴布韦' },
   { code: 'UN', flag: '🌍', nameEn: 'Global', nameZh: '全球' },
 ];
 
+const COUNTRY_BY_CODE = new Map<string, CountryOption>(
+  COUNTRIES.map((c) => [c.code, c])
+);
+
 export function getCountryByCode(code?: string | null): CountryOption {
   const upper = (code ?? '').trim().toUpperCase();
-  return COUNTRIES.find((c) => c.code === upper) ?? COUNTRIES[COUNTRIES.length - 1];
+  return COUNTRY_BY_CODE.get(upper) ?? COUNTRIES[COUNTRIES.length - 1];
 }
 
 export interface LeaderboardEntry {
@@ -199,12 +385,65 @@ export interface FeaturedMode {
   difficulty: DifficultyId;
 }
 
+export type AchievementId =
+  | 'first_clear'
+  | 'perfect_tactician'
+  | 'speed_solver'
+  | 'streak_master'
+  | 'versatile_player'
+  | 'expert_challenger';
+
+export interface RewardsState {
+  currentStreak: number;
+  bestStreak: number;
+  lastDailyWinDate: string | null;
+  totalClears: number;
+  clearedVariants: VariantId[];
+  unlockedAchievements: Partial<Record<AchievementId, number>>;
+}
+
 export interface ScoreBreakdown {
   basePoints: number;
   timeBonus: number;
   accuracyBonus: number;
   difficultyMultiplier: number;
+  puzzleBaseScore: number;
+  perfectBonus: number;
+  isPerfect: boolean;
+  streakCount: number;
+  streakBonusPercent: number;
+  streakBonus: number;
+  dailyFirstWinBonus: number;
+  isDailyFirstWin: boolean;
+  achievementBonus: number;
+  newlyUnlockedAchievements: AchievementId[];
   totalScore: number;
+}
+
+export interface SavedGameState {
+  version: 1;
+  modeKey: string;
+  variant: VariantId;
+  size: GridSize;
+  difficulty: DifficultyId;
+  stage?: number;
+  puzzle: PuzzleData;
+  board: number[][];
+  notes: number[][][];
+  wrongMask: boolean[][];
+  history: MoveRecord[];
+  elapsedSeconds: number;
+  mistakes: number;
+  maxMistakes: number;
+  hintsLeft: number;
+  hintsUsed: number;
+  selectedRow: number;
+  selectedCol: number;
+  completedUnits: string[];
+  filledCount: number;
+  totalBlanks: number;
+  progressPercent: number;
+  updatedAt: number;
 }
 
 export interface GameHandle {
@@ -230,6 +469,12 @@ export interface GameHandle {
     notesMode: boolean;
     paused: boolean;
     won: boolean;
+    savedGamesCount: number;
+    currentStreak: number;
+    bestStreak: number;
+    dailyWinClaimed: boolean;
+    unlockedAchievementsCount: number;
+    unlockedAchievements: AchievementId[];
     playerId: string;
     playerName: string;
     playerCountry: string;
@@ -245,6 +490,9 @@ export interface GameHandle {
   enterDigit(digit: number): void;
   solveNextCell(): boolean;
   getLeaderboard(): LeaderboardEntry[];
+  getSavedGames(): SavedGameState[];
+  resumeSavedGame(modeKey: string): boolean;
+  getRewardsState(): RewardsState;
 }
 
 declare global {
