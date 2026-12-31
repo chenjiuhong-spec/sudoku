@@ -1,4 +1,10 @@
-import { AchievementId, DifficultyId, GridSize, Language, VariantId } from './types';
+import {
+  AchievementId,
+  DifficultyId,
+  GridSize,
+  Language,
+  VariantId,
+} from './types';
 
 export interface VariantText {
   name: string;
@@ -86,7 +92,10 @@ export interface TranslationBundle {
   playerNameLabel: string;
   playerNamePlaceholder: string;
   nationalityLabel: string;
+  weeklyScoreLabel: string;
   totalScoreLabel: string;
+  weeklyScoreShort: string;
+  totalScoreShort: string;
   profileEditHint: string;
   languageLabel: string;
   bgMusic: string;
@@ -97,6 +106,7 @@ export interface TranslationBundle {
   puzzleSolved: string;
   mistakeLimit: string;
   basePlacement: string;
+  modeBonusLabel: string;
   timeBonus: string;
   accuracyBonus: string;
   diffMultiplier: string;
@@ -160,6 +170,20 @@ export interface TranslationBundle {
   achievementToastTitle: string;
   claimedShort: string;
   ptsUnit: string;
+  // Daily Challenge
+  dailyChallengeTitle: string;
+  dailyChallengeBadge: string;
+  dailyChallengePill: string;
+  dailyPlayToday: string;
+  dailyPlayCta: string;
+  dailyResumeCta: string;
+  dailyReplayCta: string;
+  dailyCompletedPrefix: string;
+  dailyInProgressPrefix: string;
+  dailyBestTimeLabel: string;
+  dailyClearTimeLabel: string;
+  dailyNewBestTag: string;
+  dailyVictoryTitle: string;
   achievements: Record<AchievementId, AchievementText>;
   cubeFaces: { U: string; L: string; F: string; R: string; B: string; D: string };
   variants: Record<VariantId, VariantText>;
@@ -185,7 +209,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     step3of3: 'Step 3 of 3',
     step2of2: 'Step 2 of 2',
     selectGridSize: 'Select Grid Size',
-    selectGridSizeDesc: 'Classic Sudoku · Larger grids award higher score multipliers',
+    selectGridSizeDesc: 'Classic Sudoku · 12×12 and 16×16 grids grant bonus points',
     selectDifficulty: 'Select Difficulty',
     best: 'Best',
     score: 'Score',
@@ -201,10 +225,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     globalArena: 'Global Arena',
     lbTabGlobal: 'Global',
     lbTabLocal: 'Local',
-    lbSubtitle: 'Accumulated scores per variant · All difficulties combined',
-    lbSubtitleAll: 'Total score across all Sudoku variants combined',
-    lbGlobalSubtitle: 'Top 50 global players per variant · Cumulative score',
-    lbGlobalSubtitleAll: 'Top 50 global players · Total score across all modes',
+    lbSubtitle: 'Weekly ranking · Variant weekly & all-time score',
+    lbSubtitleAll: 'Weekly ranking · Ranked by weekly score',
+    lbGlobalSubtitle: 'Top 50 global · Variant weekly & all-time score',
+    lbGlobalSubtitleAll: 'Top 50 global · Ranked by weekly score',
     allModes: 'All Modes',
     allModesTag: 'All Modes',
     allDifficulties: 'All Difficulties',
@@ -229,7 +253,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     playerNameLabel: 'Player Name',
     playerNamePlaceholder: 'CleverFox#3821',
     nationalityLabel: 'Nationality',
+    weeklyScoreLabel: 'Weekly Score',
     totalScoreLabel: 'Total Score',
+    weeklyScoreShort: 'Weekly',
+    totalScoreShort: 'Total',
     profileEditHint: 'Tap to edit',
     languageLabel: 'Language',
     bgMusic: 'Background Music',
@@ -239,12 +266,13 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     done: 'Done',
     puzzleSolved: 'Puzzle Solved!',
     mistakeLimit: 'Mistake Limit Reached',
-    basePlacement: 'Base Score',
+    basePlacement: 'Base Clear',
+    modeBonusLabel: 'Mode Bonus',
     timeBonus: 'Time Bonus',
     accuracyBonus: 'Accuracy Bonus',
     diffMultiplier: 'Difficulty Multiplier',
-    perfectBonusLabel: 'Perfect Bonus',
-    streakBonusLabel: 'Streak Bonus',
+    perfectBonusLabel: 'Perfect Clear',
+    streakBonusLabel: 'Win Streak',
     dailyFirstWinLabel: 'Daily First Win',
     achievementBonusLabel: 'Achievement Bonus',
     totalEarnedLabel: 'Total Earned',
@@ -277,31 +305,44 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     close: 'Close',
     rewardsBtnLabel: 'Badges',
     streakPillPrefix: 'Streak',
-    dailyAvailablePill: 'Daily +20',
-    dailyClaimedPill: 'Daily Done',
+    dailyAvailablePill: '1st +2',
+    dailyClaimedPill: '1st Win',
     rewardsModalTitle: 'Rewards & Badges',
-    rewardsModalSub: 'Earn bonus points on every clear and unlock achievements',
+    rewardsModalSub: 'Earn points on every clear to climb the weekly leaderboard & grow your all-time total',
     rewardsSummaryStreak: 'Win Streak',
     rewardsSummaryBest: 'Best',
     rewardsSummaryDaily: 'Daily First Win',
-    rewardsDailyAvailable: 'Ready (+20 pts)',
+    rewardsDailyAvailable: 'Ready (+2 pts)',
     rewardsDailyClaimed: 'Claimed Today',
     rewardsRulesHeading: 'Active Bonus Rules',
     rulePerfectTitle: 'Perfect Clear',
-    rulePerfectDesc: 'Clear with 0 mistakes & 0 hints',
-    rulePerfectBadge: '+50%',
+    rulePerfectDesc: '0 mistakes & 0 hints (+1 Easy/Med, +2 Hard/Exp)',
+    rulePerfectBadge: '+1 / +2',
     ruleStreakTitle: 'Win Streak',
-    ruleStreakDesc: 'Consecutive clears (+10% each, max +50%)',
-    ruleStreakBadge: 'Up to +50%',
+    ruleStreakDesc: 'Consecutive clears (2+ win streak)',
+    ruleStreakBadge: '+1 pt',
     ruleDailyTitle: 'Daily First Win',
     ruleDailyDesc: 'First puzzle cleared each local day',
-    ruleDailyBadge: '+20 pts',
+    ruleDailyBadge: '+2 pts',
     achievementsHeading: 'Achievement Badges',
     achievementUnlockedTag: 'Unlocked',
     achievementLockedTag: 'Locked',
     achievementToastTitle: 'Achievement Unlocked!',
     claimedShort: 'Claimed',
     ptsUnit: 'pts',
+    dailyChallengeTitle: 'Daily Challenge',
+    dailyChallengeBadge: 'DAILY CHALLENGE',
+    dailyChallengePill: 'Daily',
+    dailyPlayToday: "Play Today's Puzzle",
+    dailyPlayCta: 'Play',
+    dailyResumeCta: 'Resume',
+    dailyReplayCta: 'Replay',
+    dailyCompletedPrefix: 'Completed',
+    dailyInProgressPrefix: 'In Progress',
+    dailyBestTimeLabel: 'Best Time',
+    dailyClearTimeLabel: 'Clear Time',
+    dailyNewBestTag: 'New Best!',
+    dailyVictoryTitle: 'Daily Challenge Cleared!',
     achievements: {
       first_clear: {
         title: 'First Clear',
@@ -435,10 +476,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       16: { label: '16×16 Master', sub: '4×4 boxes · 1–9, A–G' },
     },
     difficulties: {
-      easy: { name: 'Easy', tagline: 'Relaxed logic · Generous clues', pointsBadge: '1× Points' },
-      medium: { name: 'Medium', tagline: 'Balanced challenge · 2× Score', pointsBadge: '2× Points' },
-      hard: { name: 'Hard', tagline: 'Deep deduction · 3× Score', pointsBadge: '3× Points' },
-      expert: { name: 'Expert', tagline: 'Extreme deduction · 5× Score', pointsBadge: '5× Points' },
+      easy: { name: 'Easy', tagline: 'Relaxed logic · Base +1 pt', pointsBadge: '+1 pt' },
+      medium: { name: 'Medium', tagline: 'Balanced challenge · Base +3 pts', pointsBadge: '+3 pts' },
+      hard: { name: 'Hard', tagline: 'Deep deduction · Base +5 pts', pointsBadge: '+5 pts' },
+      expert: { name: 'Expert', tagline: 'Extreme deduction · Base +8 pts', pointsBadge: '+8 pts' },
     },
   },
   zh: {
@@ -458,7 +499,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     step3of3: '第 3 / 3 步',
     step2of2: '第 2 / 2 步',
     selectGridSize: '选择盘面尺寸',
-    selectGridSizeDesc: '经典数独 · 更大的盘面将获得更高的积分倍率',
+    selectGridSizeDesc: '经典数独 · 12×12 与 16×16 大盘面附带额外加分',
     selectDifficulty: '选择难度',
     best: '最高分',
     score: '得分',
@@ -474,10 +515,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     globalArena: '全球竞技场',
     lbTabGlobal: '全球榜',
     lbTabLocal: '本地榜',
-    lbSubtitle: '按玩法累计总分 · 同玩法各难度分数自动累加',
-    lbSubtitleAll: '全部数独玩法分数总和排行',
-    lbGlobalSubtitle: '各玩法全球前 50 名 · 累计总分排行',
-    lbGlobalSubtitleAll: '全球前 50 名 · 全部数独玩法累计总分',
+    lbSubtitle: '周榜排行 · 显示本周积分与历史总积分',
+    lbSubtitleAll: '周榜排行 · 按本周积分排行',
+    lbGlobalSubtitle: '全球前 50 · 按玩法本周积分排行',
+    lbGlobalSubtitleAll: '全球前 50 · 按本周积分排行',
     allModes: '总榜',
     allModesTag: '全部玩法',
     allDifficulties: '全部难度',
@@ -502,7 +543,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     playerNameLabel: '玩家名称',
     playerNamePlaceholder: '灵动小狐#3821',
     nationalityLabel: '国籍',
-    totalScoreLabel: '总分',
+    weeklyScoreLabel: '本周积分',
+    totalScoreLabel: '总积分',
+    weeklyScoreShort: '本周',
+    totalScoreShort: '总积分',
     profileEditHint: '点击编辑',
     languageLabel: '界面语言',
     bgMusic: '背景音乐',
@@ -512,7 +556,8 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     done: '完成',
     puzzleSolved: '解谜成功！',
     mistakeLimit: '失误次数已达上限',
-    basePlacement: '基础得分',
+    basePlacement: '基础通关',
+    modeBonusLabel: '模式加成',
     timeBonus: '速度奖励',
     accuracyBonus: '精准奖励',
     diffMultiplier: '难度倍率',
@@ -550,31 +595,44 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     close: '关闭',
     rewardsBtnLabel: '成就',
     streakPillPrefix: '连胜',
-    dailyAvailablePill: '首胜 +20',
-    dailyClaimedPill: '今日已领',
+    dailyAvailablePill: '首胜 +2',
+    dailyClaimedPill: '已首胜',
     rewardsModalTitle: '奖励与成就',
-    rewardsModalSub: '每局通关叠加多重奖励，解锁成就赢取额外积分',
+    rewardsModalSub: '每局通关稳步累积本周积分与历史总积分，冲击周榜排名',
     rewardsSummaryStreak: '当前连胜',
     rewardsSummaryBest: '最高',
     rewardsSummaryDaily: '每日首胜',
-    rewardsDailyAvailable: '可领 +20分',
+    rewardsDailyAvailable: '可领 +2分',
     rewardsDailyClaimed: '今日已领取',
     rewardsRulesHeading: '当前奖励规则',
     rulePerfectTitle: '完美通关',
-    rulePerfectDesc: '0 失误且不使用提示通关',
-    rulePerfectBadge: '+50%',
+    rulePerfectDesc: '0 失误且不使用提示（简单/中等 +1，困难/专家 +2）',
+    rulePerfectBadge: '+1 / +2 分',
     ruleStreakTitle: '连胜加成',
-    ruleStreakDesc: '连续通关累加（每场 +10%，最高 +50%）',
-    ruleStreakBadge: '最高 +50%',
+    ruleStreakDesc: '连续通关 2 局及以上触发',
+    ruleStreakBadge: '+1 分',
     ruleDailyTitle: '每日首胜',
     ruleDailyDesc: '每天首次通关任意数独',
-    ruleDailyBadge: '+20 分',
+    ruleDailyBadge: '+2 分',
     achievementsHeading: '成就徽章',
     achievementUnlockedTag: '已解锁',
     achievementLockedTag: '未解锁',
     achievementToastTitle: '解锁成就！',
     claimedShort: '已领取',
     ptsUnit: '分',
+    dailyChallengeTitle: '每日挑战',
+    dailyChallengeBadge: '每日挑战',
+    dailyChallengePill: '每日挑战',
+    dailyPlayToday: '挑战今日全球同题',
+    dailyPlayCta: '挑战',
+    dailyResumeCta: '继续',
+    dailyReplayCta: '重玩',
+    dailyCompletedPrefix: '已完成',
+    dailyInProgressPrefix: '进行中',
+    dailyBestTimeLabel: '最佳时间',
+    dailyClearTimeLabel: '通关时间',
+    dailyNewBestTag: '今日最佳！',
+    dailyVictoryTitle: '每日挑战通关！',
     achievements: {
       first_clear: {
         title: '初次通关',
@@ -708,10 +766,10 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       16: { label: '16×16 大师', sub: '4×4 宫 · 1–9, A–G' },
     },
     difficulties: {
-      easy: { name: '简单', tagline: '轻松推理 · 提示充足', pointsBadge: '1× 积分' },
-      medium: { name: '中等', tagline: '均衡挑战 · 2× 积分', pointsBadge: '2× 积分' },
-      hard: { name: '困难', tagline: '深度演绎 · 3× 积分', pointsBadge: '3× 积分' },
-      expert: { name: '专家', tagline: '极限推理 · 5× 积分', pointsBadge: '5× 积分' },
+      easy: { name: '简单', tagline: '轻松推理 · 基础 +1 分', pointsBadge: '+1 分' },
+      medium: { name: '中等', tagline: '均衡挑战 · 基础 +3 分', pointsBadge: '+3 分' },
+      hard: { name: '困难', tagline: '深度演绎 · 基础 +5 分', pointsBadge: '+5 分' },
+      expert: { name: '专家', tagline: '极限推理 · 基础 +8 分', pointsBadge: '+8 分' },
     },
   },
 };
@@ -773,16 +831,14 @@ export function formatGamesCleared(lang: Language, count: number): string {
 
 export function formatAutoSaved(
   lang: Language,
-  nickname: string,
-  variant: VariantId,
   addedScore: number,
-  totalVariantScore: number
+  weeklyTotal: number,
+  allTimeTotal: number
 ): string {
-  const variantShort = getBundle(lang).variants[variant].shortName;
   if (lang === 'zh') {
-    return `已累加 +${addedScore} 至${variantShort}总分：${totalVariantScore.toLocaleString()}（${nickname}）`;
+    return `+${addedScore} 分 · 本周：${weeklyTotal.toLocaleString()} · 总积分：${allTimeTotal.toLocaleString()}`;
   }
-  return `Added +${addedScore} to ${variantShort} total: ${totalVariantScore.toLocaleString()} (${nickname})`;
+  return `+${addedScore} pts · Weekly: ${weeklyTotal.toLocaleString()} · Total: ${allTimeTotal.toLocaleString()}`;
 }
 
 export function formatSavedCount(lang: Language, count: number): string {
@@ -800,3 +856,48 @@ export function formatVariantSavedBadge(
   }
   return lang === 'zh' ? `继续 · ${progressPercent}%` : `Continue · ${progressPercent}%`;
 }
+
+const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+
+export function formatWeeklyResetCountdown(
+  lang: Language,
+  resetDate: Date,
+  now: Date = new Date()
+): string {
+  const remainingMs = Math.max(0, resetDate.getTime() - now.getTime());
+  const totalMinutes = Math.floor(remainingMs / 60000);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days > 0) {
+    return lang === 'zh'
+      ? `距重置还剩 ${days}天${hours}小时`
+      : `${days}d ${hours}h left`;
+  }
+  if (hours > 0) {
+    return lang === 'zh'
+      ? `距重置还剩 ${hours}小时${minutes}分`
+      : `${hours}h ${minutes}m left`;
+  }
+  if (minutes >= 1) {
+    return lang === 'zh'
+      ? `距重置还剩 ${minutes}分钟`
+      : `${minutes}m left`;
+  }
+  return lang === 'zh' ? '即将重置' : '<1m left';
+}
+
+export function formatWeeklyResetLocalHint(lang: Language, resetDate: Date): string {
+  const dayIdx = resetDate.getDay();
+  const weekday = lang === 'zh' ? WEEKDAYS_ZH[dayIdx] : WEEKDAYS_EN[dayIdx];
+  const hh = String(resetDate.getHours()).padStart(2, '0');
+  const mm = String(resetDate.getMinutes()).padStart(2, '0');
+  const timeStr = `${hh}:${mm}`;
+  if (lang === 'zh') {
+    return `将于当地时间 ${weekday} ${timeStr} 重置`;
+  }
+  return `Resets ${weekday} ${timeStr} your time`;
+}
+

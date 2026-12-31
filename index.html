@@ -63,32 +63,41 @@
                   <span id="home-player-edit-hint" class="profile-edit-hint sr-only">Tap to edit</span>
                 </div>
               </button>
-              <button id="btn-home-total-score" class="profile-score-box" type="button" aria-label="Global Leaderboard Total Score">
-                <span class="profile-score-label-row">
-                  <span id="home-total-score-label" class="profile-score-label">Total Score</span>
-                  <svg class="profile-score-chevron" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <polyline points="9 18 15 12 9 6"></polyline>
-                  </svg>
+              <button id="btn-home-total-score" class="profile-score-box" type="button" aria-label="Weekly and Total Score">
+                <span class="profile-score-metric profile-score-weekly">
+                  <span id="home-weekly-score-label" class="profile-score-label">Weekly</span>
+                  <span id="home-weekly-score" class="profile-score-value">0</span>
                 </span>
-                <span id="home-total-score" class="profile-score-value">0</span>
+                <span class="profile-score-divider" aria-hidden="true"></span>
+                <span class="profile-score-metric profile-score-alltime">
+                  <span id="home-total-score-label" class="profile-score-label">Total</span>
+                  <span id="home-total-score" class="profile-score-value profile-score-value-total">0</span>
+                </span>
+                <svg class="profile-score-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
               </button>
             </div>
 
-            <div class="rewards-status-bar" role="region" aria-label="Rewards Status">
+            <div class="rewards-status-bar" role="region" aria-label="Rewards and Daily Challenge">
               <button id="btn-home-streak" class="reward-pill reward-pill-streak" type="button" aria-label="Win Streak">
                 <span class="reward-pill-icon" aria-hidden="true">🔥</span>
                 <span id="home-streak-text" class="reward-pill-text">Streak 0</span>
               </button>
               <button id="btn-home-daily" class="reward-pill reward-pill-daily available" type="button" aria-label="Daily First Win">
                 <span id="home-daily-icon" class="reward-pill-icon" aria-hidden="true">☀️</span>
-                <span id="home-daily-text" class="reward-pill-text">Daily +20</span>
+                <span id="home-daily-text" class="reward-pill-text">1st +2</span>
               </button>
               <button id="btn-home-rewards" class="reward-pill reward-pill-achievements" type="button" aria-label="Achievements and Rewards">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="12" cy="8" r="6"></circle>
                   <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"></path>
                 </svg>
                 <span id="home-rewards-text" class="reward-pill-text">0/6</span>
+              </button>
+              <button id="btn-daily-play" class="reward-pill reward-pill-challenge" type="button" aria-label="Daily Challenge">
+                <span id="home-daily-challenge-icon" class="reward-pill-icon" aria-hidden="true">📅</span>
+                <span id="home-daily-challenge-text" class="reward-pill-text">Daily</span>
               </button>
             </div>
           </div>
@@ -204,6 +213,8 @@
 
       <div class="play-workspace">
         <div class="board-column">
+          <div id="hud-daily-badge" class="daily-game-badge hidden">Daily Challenge · 2026-12-30</div>
+
           <div class="stats-strip">
             <div class="stat-col stat-left">
               <span id="lbl-best" class="stat-label">Best</span>
@@ -308,12 +319,26 @@
           <p id="lb-subtitle" class="sub-desc">Top 50 global players per variant · Cumulative score</p>
         </div>
 
+        <div id="lb-reset-banner" class="lb-reset-banner" role="status" aria-live="off">
+          <div class="lb-reset-top">
+            <span class="lb-reset-main">
+              <svg class="lb-reset-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5"></circle>
+                <polyline points="12 7 12 12 15.5 14"></polyline>
+              </svg>
+              <span id="lb-reset-countdown" class="lb-reset-countdown">4d 5h left</span>
+            </span>
+            <span id="lb-reset-week" class="lb-reset-week">2026-W53</span>
+          </div>
+          <div id="lb-reset-local" class="lb-reset-local">Resets Sun 21:00 your time</div>
+        </div>
+
         <div class="lb-mode-tabs" role="tablist" aria-label="Leaderboard Scope">
           <button id="btn-lb-tab-global" class="lb-tab-btn active" type="button" role="tab" aria-selected="true">Global</button>
           <button id="btn-lb-tab-local" class="lb-tab-btn" type="button" role="tab" aria-selected="false">Local</button>
         </div>
 
-        <div class="filter-bar">
+        <div id="lb-filter-bar" class="filter-bar">
           <div id="lb-variant-filters" class="filter-row filter-row-scroll"></div>
         </div>
 
@@ -468,7 +493,7 @@
         <div id="achievement-toast-kicker" class="achievement-toast-kicker">Achievement Unlocked!</div>
         <div id="achievement-toast-title" class="achievement-toast-title">First Clear</div>
       </div>
-      <span id="achievement-toast-pts" class="achievement-toast-pts">+15</span>
+      <span id="achievement-toast-pts" class="achievement-toast-pts">+2</span>
     </div>
   </div>
 

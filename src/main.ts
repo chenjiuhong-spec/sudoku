@@ -1,6 +1,11 @@
 import { registerAutoSave } from '@pillowfort/web-kit/platform';
 import { SudokuAudio } from './audio';
 import { BoardCanvas } from './boardCanvas';
+import {
+  generateDailyPuzzle,
+  getDailyChallengeSpec,
+  getTodayUtcDateString,
+} from './daily';
 import { FireworksOverlay } from './fireworks';
 import { renderFlagSvg } from './flags';
 import {
@@ -18,10 +23,13 @@ import {
   formatStageCompact,
   formatVariantModeTag,
   formatVariantSavedBadge,
+  formatWeeklyResetCountdown,
+  formatWeeklyResetLocalHint,
   getBundle,
 } from './i18n';
 import {
   DEFAULT_SETTINGS,
+  DailyCompletionsMap,
   DifficultyProgression,
   addLeaderboardEntry,
   aggregateLeaderboardAllModes,
@@ -35,15 +43,18 @@ import {
   loadAllSavedGames,
   loadBestScore,
   loadCountry,
+  loadDailyCompletions,
   loadFeaturedMode,
   loadLeaderboard,
   loadNickname,
   loadProgression,
   loadSettings,
+  makeDailySaveModeKey,
   makeProgressionKey,
   makeSaveModeKey,
   readAllLocalSavedGames,
   readCachedCountry,
+  readCachedDailyCompletions,
   readCachedFeaturedMode,
   readCachedLanguage,
   readCachedNickname,
@@ -52,6 +63,7 @@ import {
   sanitizeCountryCode,
   sanitizeNickname,
   saveCountry,
+  saveDailyCompletion,
   saveFeaturedMode,
   saveNickname,
   saveProgression,
@@ -72,7 +84,7 @@ import {
   ACHIEVEMENTS,
   applyVictoryRewards,
   getAchievementDef,
-  getStreakBonusPercent,
+  getStreakBonusPoints,
   getUnlockedAchievementIds,
   isDailyWinClaimedToday,
   loadRewards,
@@ -106,7 +118,10 @@ import {
   digitToSymbol,
   formatTime,
   getCountryByCode,
+  getCurrentWeekKey,
   getDifficultyConfig,
+  getEffectiveWeeklyScore,
+  getNextWeeklyResetDate,
   getVariantConfig,
 } from './types';
 
@@ -136,6 +151,7 @@ class SudokuApp {
     language: readCachedLanguage(),
   };
   private leaderboard: LeaderboardEntry[] = [];
+  private dailyCompletions: DailyCompletionsMap = readCachedDailyCompletions();
   private bestScore = 0;
   private playerId = getOrCreatePlayerId();
   private hadCachedNicknameAtBoot = hasCachedCustomNickname();
@@ -170,6 +186,9 @@ class SudokuApp {
   private globalErrorDetail = '';
   private globalFetchSeq = 0;
   private globalSyncedForRun = false;
+  private dailyNewBestForRun = false;
+  private lbResetTimer: number | null = null;
+  private lastLbWeekKey = getCurrentWeekKey();
 
   // Active puzzle state
   private puzzle: PuzzleData | null = null;
@@ -188,6 +207,8 @@ class SudokuApp {
   private finalBreakdown: ScoreBreakdown | null = null;
   private scoreSavedForRun = false;
   private lastSavedVariantTotal = 0;
+  private lastSavedWeeklyTotal = 0;
+  private lastSavedAllTimeTotal = 0;
   private elapsedSeconds = 0;
   private filledCount = 0;
   private paused = false;
@@ -252,7 +273,16 @@ class SudokuApp {
   }
 
   private async hydrate(): Promise<void> {
-    const [settings, lb, country, prog, featured, remoteSaves, loadedRewards] = await Promise.all([
+    const [
+      settings,
+      lb,
+      country,
+      prog,
+      featured,
+      remoteSaves,
+      loadedRewards,
+      dailyComps,
+    ] = await Promise.all([
       loadSettings(),
       loadLeaderboard(),
       loadCountry(),
@@ -260,6 +290,7 @@ class SudokuApp {
       loadFeaturedMode(),
       loadAllSavedGames(),
       loadRewards(),
+      loadDailyCompletions(),
     ]);
     this.settings = settings;
     if (!this.hadCachedNicknameAtBoot && settings.language !== this.initialBootLanguage) {
@@ -267,6 +298,7 @@ class SudokuApp {
     }
     const nick = await loadNickname(settings.language);
     this.leaderboard = lb;
+    this.dailyCompletions = dailyComps;
     this.nickname = nick;
     this.countryCode = country;
     const legacyEntry = lb.find(
@@ -300,6 +332,7 @@ class SudokuApp {
     this.syncSettingsUI();
     this.syncHomeProfileBar();
     this.syncRewardsUI();
+    this.syncDailyChallengeCard();
     this.renderLeaderboard();
     this.syncWindowState();
   }
@@ -318,11 +351,26 @@ class SudokuApp {
     return total;
   }
 
+  private getPlayerWeeklyScore(currentWeekKey: string = getCurrentWeekKey()): number {
+    const keyName = sanitizeNickname(this.nickname, this.settings.language).trim().toLowerCase();
+    let total = 0;
+    for (const entry of this.leaderboard) {
+      const matchesPlayer =
+        (entry.playerId && entry.playerId === this.playerId) ||
+        entry.nickname.trim().toLowerCase() === keyName;
+      if (matchesPlayer) {
+        total += getEffectiveWeeklyScore(entry, currentWeekKey);
+      }
+    }
+    return total;
+  }
+
   private syncHomeProfileBar(): void {
     const lang = this.settings.language;
     const b = getBundle(lang);
     const country = getCountryByCode(this.countryCode);
     const countryLabel = lang === 'zh' ? country.nameZh : country.nameEn;
+    const weeklyScore = this.getPlayerWeeklyScore();
     const totalScore = this.getPlayerTotalScore();
 
     const flagEl = byId('home-player-flag');
@@ -334,17 +382,19 @@ class SudokuApp {
     flagEl.title = countryLabel;
     byId('home-player-name').textContent = this.nickname;
     byId('home-player-edit-hint').textContent = b.profileEditHint;
-    byId('home-total-score-label').textContent = b.totalScoreLabel;
+    byId('home-weekly-score-label').textContent = b.weeklyScoreShort;
+    byId('home-weekly-score').textContent = weeklyScore.toLocaleString();
+    byId('home-total-score-label').textContent = b.totalScoreShort;
     byId('home-total-score').textContent = totalScore.toLocaleString();
     byId('btn-home-profile').setAttribute(
       'aria-label',
       `${countryLabel} · ${this.nickname} · ${b.profileEditHint}`
     );
     const totalScoreBtn = byId('btn-home-total-score');
-    totalScoreBtn.title = `${b.lbTabGlobal} · ${b.allModes}`;
+    totalScoreBtn.title = `${b.weeklyScoreLabel}: ${weeklyScore.toLocaleString()} · ${b.totalScoreLabel}: ${totalScore.toLocaleString()}`;
     totalScoreBtn.setAttribute(
       'aria-label',
-      `${b.totalScoreLabel}: ${totalScore.toLocaleString()} · ${b.lbTabGlobal} (${b.allModes})`
+      `${b.weeklyScoreLabel}: ${weeklyScore.toLocaleString()} · ${b.totalScoreLabel}: ${totalScore.toLocaleString()} · ${b.lbTabGlobal}`
     );
   }
 
@@ -372,7 +422,8 @@ class SudokuApp {
     );
 
     const rewardsBtn = byId('btn-home-rewards');
-    byId('home-rewards-text').textContent = `${b.rewardsBtnLabel} ${unlockedCount}/${totalAchievements}`;
+    byId('home-rewards-text').textContent = `${unlockedCount}/${totalAchievements}`;
+    rewardsBtn.title = `${b.rewardsModalTitle} (${unlockedCount}/${totalAchievements})`;
     rewardsBtn.setAttribute(
       'aria-label',
       `${b.rewardsModalTitle} (${unlockedCount}/${totalAchievements})`
@@ -389,7 +440,7 @@ class SudokuApp {
     const b = getBundle(lang);
     const streak = this.rewards.currentStreak;
     const bestStreak = this.rewards.bestStreak;
-    const nextPct = getStreakBonusPercent(streak + 1);
+    const nextStreakPts = getStreakBonusPoints(streak + 1);
     const dailyClaimed = isDailyWinClaimedToday(this.rewards);
     const unlockedIds = getUnlockedAchievementIds(this.rewards);
 
@@ -401,9 +452,13 @@ class SudokuApp {
     byId('btn-rewards-done').textContent = b.done;
 
     const streakNextText =
-      lang === 'zh'
-        ? `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextPct}%`
-        : `${b.rewardsSummaryBest} ${bestStreak} · Next +${nextPct}%`;
+      nextStreakPts > 0
+        ? lang === 'zh'
+          ? `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextStreakPts} 分`
+          : `${b.rewardsSummaryBest} ${bestStreak} · Next +${nextStreakPts} pt`
+        : lang === 'zh'
+          ? `${b.rewardsSummaryBest} ${bestStreak} · 2连胜起 +1 分`
+          : `${b.rewardsSummaryBest} ${bestStreak} · 2+ Streak +1 pt`;
 
     byId('rewards-summary-grid').innerHTML = `
       <div class="rewards-stat-card${streak > 0 ? ' streak-hot' : ''}">
@@ -598,6 +653,49 @@ class SudokuApp {
     this.syncWindowState();
   }
 
+  private syncDailyChallengeCard(): void {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const spec = getDailyChallengeSpec();
+    const completion = this.dailyCompletions[spec.date];
+    const inProgress = this.savedGames.get(makeDailySaveModeKey(spec.date));
+
+    const modeDesc = formatFeaturedModeDesc(
+      lang,
+      spec.variant,
+      spec.size,
+      spec.difficulty
+    );
+
+    const btn = byId('btn-daily-play');
+    const iconEl = byId('home-daily-challenge-icon');
+    const textEl = byId('home-daily-challenge-text');
+
+    let statusSummary: string;
+    if (inProgress) {
+      btn.classList.remove('completed');
+      btn.classList.add('in-progress');
+      iconEl.textContent = '▶';
+      textEl.textContent = b.dailyChallengePill;
+      statusSummary = `${b.dailyInProgressPrefix} · ${inProgress.progressPercent}% · ${formatTime(inProgress.elapsedSeconds)}`;
+    } else if (completion) {
+      btn.classList.add('completed');
+      btn.classList.remove('in-progress');
+      iconEl.textContent = '✓';
+      textEl.textContent = b.dailyChallengePill;
+      statusSummary = `${b.dailyCompletedPrefix} · ${formatTime(completion.bestTimeSeconds)}`;
+    } else {
+      btn.classList.remove('completed', 'in-progress');
+      iconEl.textContent = '📅';
+      textEl.textContent = b.dailyChallengePill;
+      statusSummary = b.dailyPlayToday;
+    }
+
+    const fullLabel = `${b.dailyChallengeTitle} ${spec.date} · ${modeDesc} · ${statusSummary}`;
+    btn.title = fullLabel;
+    btn.setAttribute('aria-label', fullLabel);
+  }
+
   private syncFeaturedBanner(): void {
     byId('quick-desc').textContent = formatFeaturedModeDesc(
       this.settings.language,
@@ -631,6 +729,7 @@ class SudokuApp {
     // Home header & banner
     this.syncHomeProfileBar();
     this.syncRewardsUI();
+    this.syncDailyChallengeCard();
     byId('brand-title').textContent = b.appTitle;
     byId('brand-sub').textContent = b.appSubtitle;
     byId('btn-home-lb-label').textContent = b.leaderboard;
@@ -654,7 +753,7 @@ class SudokuApp {
     byId('diff-title').textContent = b.selectDifficulty;
 
     // Gameplay HUD & Toolbar
-    byId('lbl-best').textContent = b.best;
+    byId('lbl-best').textContent = this.puzzle?.dailyDate ? b.dailyBestTimeLabel : b.best;
     byId('lbl-score').textContent = b.score;
     byId('lbl-mistakes').textContent = b.mistakes;
     byId('lbl-undo').textContent = b.undo;
@@ -692,7 +791,7 @@ class SudokuApp {
 
     // Result modal static controls
     byId('btn-result-continue').textContent = b.secondChance;
-    byId('btn-result-again').textContent = b.newPuzzle;
+    byId('btn-result-again').textContent = this.puzzle?.dailyDate ? b.dailyReplayCta : b.newPuzzle;
     byId('btn-result-lb').textContent = b.viewLeaderboard;
     byId('btn-result-menu').textContent = b.mainMenu;
 
@@ -729,7 +828,9 @@ class SudokuApp {
       this.syncPlayingHUD();
       if (this.currentScreen === 'playing' && this.paused) {
         const dCfg = b.difficulties[this.puzzle.difficulty];
-        byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dCfg.name} ${formatStageCompact(lang, this.puzzle.stage)}`;
+        byId('pause-summary').textContent = this.puzzle.dailyDate
+          ? `${b.dailyChallengeTitle} · ${this.puzzle.dailyDate} · ${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)}`
+          : `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dCfg.name} ${formatStageCompact(lang, this.puzzle.stage)}`;
       }
       if (
         this.currentScreen === 'playing' &&
@@ -756,6 +857,9 @@ class SudokuApp {
   private formatSaveTitle(save: SavedGameState): string {
     const lang = this.settings.language;
     const b = getBundle(lang);
+    if (save.dailyDate) {
+      return `${b.dailyChallengeTitle} · ${save.dailyDate}`;
+    }
     const modeTag = formatVariantModeTag(lang, save.variant, save.size);
     const diffName = b.difficulties[save.difficulty].name;
     const stageTag = formatStageCompact(lang, save.puzzle.stage);
@@ -929,7 +1033,7 @@ class SudokuApp {
   private buildStaticMenus(): void {
     const lang = this.settings.language;
     const b = getBundle(lang);
-    const allSaves = this.getSortedSavedGames();
+    const allSaves = this.getSortedSavedGames().filter((s) => !s.dailyDate);
 
     // Layer 1: Variant cards
     const variantGrid = byId('variant-grid');
@@ -945,12 +1049,14 @@ class SudokuApp {
       btn.type = 'button';
       btn.className = 'select-card';
       btn.dataset.variant = v.id;
+      const variantBadgeText =
+        v.bonusPoints > 0 ? `+${v.bonusPoints}` : vt.sizeTag;
       btn.innerHTML = `
         <div class="card-icon-box" aria-hidden="true">${this.getVariantSvg(v.id)}</div>
         <div class="card-body">
           <div class="card-title-row">
             <span class="card-title">${vt.name}</span>
-            <span class="card-badge">${v.scoreMultiplier.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')}×</span>
+            <span class="card-badge">${variantBadgeText}</span>
           </div>
           <div class="card-sub">${vt.tagline}</div>
           ${savePillHtml}
@@ -982,6 +1088,12 @@ class SudokuApp {
         sizeSaves.length > 0
           ? `<div class="card-continue-pill"><span class="card-continue-dot" aria-hidden="true"></span><span>${escapeHtml(formatVariantSavedBadge(lang, sizeSaves.length, sizeSaves[0].progressPercent))}</span></div>`
           : '';
+      const sizeBadgeText =
+        g.bonusPoints > 0
+          ? `+${g.bonusPoints} ${b.ptsUnit}`
+          : lang === 'zh'
+            ? '基础'
+            : 'Base';
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'select-card';
@@ -993,7 +1105,7 @@ class SudokuApp {
         <div class="card-body">
           <div class="card-title-row">
             <span class="card-title">${st.label}</span>
-            <span class="card-badge">${g.scoreMultiplier}×</span>
+            <span class="card-badge">${sizeBadgeText}</span>
           </div>
           <div class="card-sub">${st.sub}</div>
           ${sizePillHtml}
@@ -1035,7 +1147,7 @@ class SudokuApp {
       btn.dataset.difficulty = d.id;
       btn.innerHTML = `
         <div class="card-icon-box${d.id === 'expert' ? ' icon-expert' : ''}" aria-hidden="true">
-          <strong style="font-family:'SpaceMono',monospace;font-size:17px;">${d.multiplier}×</strong>
+          <strong style="font-family:'SpaceMono',monospace;font-size:17px;">+${d.basePoints}</strong>
         </div>
         <div class="card-body">
           <div class="card-title-row">
@@ -1151,26 +1263,43 @@ class SudokuApp {
     }
   }
 
+  private syncLeaderboardResetBanner(now: Date = new Date()): string {
+    const lang = this.settings.language;
+    const weekKey = getCurrentWeekKey(now);
+    const resetDate = getNextWeeklyResetDate(now);
+    byId('lb-reset-countdown').textContent = formatWeeklyResetCountdown(lang, resetDate, now);
+    byId('lb-reset-week').textContent = weekKey;
+    byId('lb-reset-local').textContent = formatWeeklyResetLocalHint(lang, resetDate);
+    return weekKey;
+  }
+
   private syncLeaderboardHeader(): void {
-    const b = getBundle(this.settings.language);
+    const lang = this.settings.language;
+    const b = getBundle(lang);
     const isGlobal = this.lbTab === 'global';
+    const isLocal = this.lbTab === 'local';
     const isAll = isGlobal ? this.lbGlobalVariant === 'all' : this.lbFilterVariant === 'all';
+    const weekKey = this.syncLeaderboardResetBanner();
+    this.lastLbWeekKey = weekKey;
+
     byId('lb-arena-pill').textContent = isGlobal ? b.globalArena : b.localArena;
-    byId('lb-subtitle').textContent = isGlobal
+    const baseSub = isGlobal
       ? isAll
         ? b.lbGlobalSubtitleAll
         : b.lbGlobalSubtitle
       : isAll
         ? b.lbSubtitleAll
         : b.lbSubtitle;
+    byId('lb-subtitle').textContent = baseSub;
+
     const globalBtn = byId('btn-lb-tab-global');
     const localBtn = byId('btn-lb-tab-local');
     globalBtn.textContent = b.lbTabGlobal;
     localBtn.textContent = b.lbTabLocal;
     globalBtn.classList.toggle('active', isGlobal);
-    localBtn.classList.toggle('active', !isGlobal);
+    localBtn.classList.toggle('active', isLocal);
     globalBtn.setAttribute('aria-selected', String(isGlobal));
-    localBtn.setAttribute('aria-selected', String(!isGlobal));
+    localBtn.setAttribute('aria-selected', String(isLocal));
   }
 
   private setLeaderboardTab(tab: LeaderboardTab): void {
@@ -1255,6 +1384,12 @@ class SudokuApp {
     });
 
     // Home / Layer 1 buttons
+    byId('btn-daily-play').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      this.startDailyChallenge();
+    });
+
     const launchQuickPlay = () => {
       this.unlockAudio();
       this.audio.play('btn');
@@ -1547,7 +1682,11 @@ class SudokuApp {
     byId('btn-result-again').addEventListener('click', () => {
       this.audio.play('btn');
       this.closeAllModals();
-      this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+      if (this.puzzle?.dailyDate) {
+        this.startDailyChallenge(this.puzzle.dailyDate, true);
+      } else {
+        this.startNewGame(this.selectedVariant, this.selectedSize, this.selectedDifficulty);
+      }
     });
     byId('btn-result-lb').addEventListener('click', () => {
       this.audio.play('btn');
@@ -1593,13 +1732,47 @@ class SudokuApp {
     this.audio.unlockAndLoad();
   }
 
+  private stopLeaderboardResetTimer(): void {
+    if (this.lbResetTimer !== null) {
+      window.clearInterval(this.lbResetTimer);
+      this.lbResetTimer = null;
+    }
+  }
+
+  private startLeaderboardResetTimer(): void {
+    this.stopLeaderboardResetTimer();
+    this.lbResetTimer = window.setInterval(() => {
+      if (this.currentScreen !== 'leaderboard') {
+        this.stopLeaderboardResetTimer();
+        return;
+      }
+      const nextWeekKey = this.syncLeaderboardResetBanner();
+      if (nextWeekKey !== this.lastLbWeekKey) {
+        this.lastLbWeekKey = nextWeekKey;
+        this.syncHomeProfileBar();
+        if (this.lbTab === 'global') {
+          void this.loadGlobalLeaderboard();
+        } else {
+          this.renderLeaderboard();
+        }
+        this.syncWindowState();
+      }
+    }, 30000);
+  }
+
   private showScreen(screen: ScreenId): void {
     this.currentScreen = screen;
     for (const key of Object.keys(this.screens) as ScreenId[]) {
       if (key === 'gameover') continue;
       this.screens[key].classList.toggle('active', key === screen);
     }
+    if (screen === 'leaderboard') {
+      this.startLeaderboardResetTimer();
+    } else {
+      this.stopLeaderboardResetTimer();
+    }
     if (screen === 'title' || screen === 'size' || screen === 'difficulty') {
+      this.syncDailyChallengeCard();
       this.renderContinueSection();
       this.buildStaticMenus();
       if (screen === 'difficulty') {
@@ -1685,10 +1858,16 @@ class SudokuApp {
     this.renderDifficultyCards();
   }
 
+  private getActiveSaveModeKey(puzzle: PuzzleData): string {
+    return puzzle.dailyDate
+      ? makeDailySaveModeKey(puzzle.dailyDate)
+      : makeSaveModeKey(puzzle.variant, puzzle.size, puzzle.difficulty);
+  }
+
   private buildCurrentSaveSnapshot(): SavedGameState | null {
     if (this.currentScreen !== 'playing' || !this.puzzle || this.won || this.gameOver) return null;
-    const { variant, size, difficulty, totalBlanks } = this.puzzle;
-    const modeKey = makeSaveModeKey(variant, size, difficulty);
+    const { variant, size, difficulty, totalBlanks, dailyDate } = this.puzzle;
+    const modeKey = this.getActiveSaveModeKey(this.puzzle);
     const filledCount = this.countCorrectFilled();
     if (filledCount >= totalBlanks) return null;
     const progressPercent = Math.min(
@@ -1699,6 +1878,7 @@ class SudokuApp {
     return {
       version: 1,
       modeKey,
+      ...(dailyDate ? { dailyDate } : {}),
       variant,
       size,
       difficulty,
@@ -1737,26 +1917,29 @@ class SudokuApp {
       if (existing.filledCount > 0 || existing.mistakes > 0) {
         this.resetStreakOnFail();
       }
-      const progKey = makeProgressionKey(
-        existing.variant,
-        existing.size,
-        existing.difficulty
-      );
-      const savedStage = existing.puzzle.stage ?? existing.stage ?? 1;
-      if ((this.progression[progKey] ?? 0) === savedStage) {
-        this.progression[progKey] = Math.max(0, savedStage - 1);
-        void saveProgression(this.progression);
+      if (!existing.dailyDate) {
+        const progKey = makeProgressionKey(
+          existing.variant,
+          existing.size,
+          existing.difficulty
+        );
+        const savedStage = existing.puzzle.stage ?? existing.stage ?? 1;
+        if ((this.progression[progKey] ?? 0) === savedStage) {
+          this.progression[progKey] = Math.max(0, savedStage - 1);
+          void saveProgression(this.progression);
+        }
       }
     }
     if (
       this.currentScreen !== 'playing' &&
       this.puzzle &&
-      makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty) === modeKey
+      this.getActiveSaveModeKey(this.puzzle) === modeKey
     ) {
       this.puzzle = null;
     }
     this.savedGames.delete(modeKey);
     deleteLocalSavedGame(modeKey);
+    this.syncDailyChallengeCard();
     this.renderContinueSection();
     this.buildStaticMenus();
     this.syncWindowState();
@@ -1768,14 +1951,16 @@ class SudokuApp {
     this.selectedSize = vCfg.supportsSizes ? save.size : vCfg.defaultSize;
     this.selectedDifficulty = save.difficulty;
 
-    this.featuredMode = {
-      variant: this.selectedVariant,
-      size: this.selectedSize,
-      difficulty: this.selectedDifficulty,
-    };
-    this.featuredModeTouched = true;
-    void saveFeaturedMode(this.featuredMode);
-    this.syncFeaturedBanner();
+    if (!save.dailyDate) {
+      this.featuredMode = {
+        variant: this.selectedVariant,
+        size: this.selectedSize,
+        difficulty: this.selectedDifficulty,
+      };
+      this.featuredModeTouched = true;
+      void saveFeaturedMode(this.featuredMode);
+      this.syncFeaturedBanner();
+    }
 
     const restoredStage =
       typeof save.puzzle.stage === 'number' && Number.isFinite(save.puzzle.stage) && save.puzzle.stage >= 1
@@ -1789,6 +1974,7 @@ class SudokuApp {
       stage: restoredStage,
       solution: save.puzzle.solution.map((r) => r.slice()),
       givens: save.puzzle.givens.map((r) => r.slice()),
+      ...(save.dailyDate ? { dailyDate: save.dailyDate } : {}),
     };
     this.values = save.board.map((r) => r.slice());
     this.notes = save.notes.map((row) => row.map((cell) => new Set<number>(cell)));
@@ -1811,6 +1997,7 @@ class SudokuApp {
     this.finalBreakdown = null;
     this.scoreSavedForRun = false;
     this.globalSyncedForRun = false;
+    this.dailyNewBestForRun = false;
     this.paused = false;
     this.won = false;
     this.gameOver = false;
@@ -1821,6 +2008,37 @@ class SudokuApp {
     this.boardCanvas.resetView();
     this.fireworks.stop();
     this.syncNotesButton();
+    this.closeAllModals();
+    this.showScreen('playing');
+    this.buildNumpad();
+    this.syncVariantLegend();
+    this.syncPlayingHUD();
+    this.resizeBoard();
+    this.saveCurrentGame();
+  }
+
+  public startDailyChallenge(dateOverride?: string, forceFresh = false): void {
+    const spec = getDailyChallengeSpec(dateOverride);
+    const saveKey = makeDailySaveModeKey(spec.date);
+    if (!forceFresh) {
+      const existing = this.savedGames.get(saveKey);
+      if (existing) {
+        this.resumeGameFromSave(existing);
+        return;
+      }
+    } else {
+      this.savedGames.delete(saveKey);
+      deleteLocalSavedGame(saveKey);
+    }
+
+    const { puzzle } = generateDailyPuzzle(spec.date);
+    this.selectedVariant = puzzle.variant;
+    this.selectedSize = puzzle.size;
+    this.selectedDifficulty = puzzle.difficulty;
+    this.puzzle = puzzle;
+
+    this.resetBoardFromPuzzle();
+    this.boardCanvas.resetView();
     this.closeAllModals();
     this.showScreen('playing');
     this.buildNumpad();
@@ -1904,6 +2122,7 @@ class SudokuApp {
     this.finalBreakdown = null;
     this.scoreSavedForRun = false;
     this.globalSyncedForRun = false;
+    this.dailyNewBestForRun = false;
     this.elapsedSeconds = 0;
     this.filledCount = 0;
     this.paused = false;
@@ -2402,19 +2621,23 @@ class SudokuApp {
     this.gameOver = true;
     this.paused = false;
 
-    const progKey = makeProgressionKey(
-      this.puzzle.variant,
-      this.puzzle.size,
-      this.puzzle.difficulty
-    );
-    const completedStage = Math.max(this.progression[progKey] ?? 0, this.puzzle.stage);
-    this.progression[progKey] = completedStage;
-    void saveProgression(this.progression);
+    const isDaily = Boolean(this.puzzle.dailyDate);
+    if (!isDaily) {
+      const progKey = makeProgressionKey(
+        this.puzzle.variant,
+        this.puzzle.size,
+        this.puzzle.difficulty
+      );
+      const completedStage = Math.max(this.progression[progKey] ?? 0, this.puzzle.stage);
+      this.progression[progKey] = completedStage;
+      void saveProgression(this.progression);
+    } else if (this.puzzle.dailyDate) {
+      const prevDaily = this.dailyCompletions[this.puzzle.dailyDate];
+      const clearSec = Math.max(1, Math.round(this.elapsedSeconds));
+      this.dailyNewBestForRun = !prevDaily || clearSec < prevDaily.bestTimeSeconds;
+    }
 
-    this.deleteSavedGame(
-      makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty),
-      { won: true }
-    );
+    this.deleteSavedGame(this.getActiveSaveModeKey(this.puzzle), { won: true });
     this.audio.playVictoryFanfare();
     this.boardCanvas.triggerVictoryBurst();
     navigator.vibrate?.([15, 40, 25, 40, 45]);
@@ -2436,7 +2659,6 @@ class SudokuApp {
       elapsedSeconds: this.elapsedSeconds,
       mistakes: this.mistakes,
       hintsUsed: this.hintsUsed,
-      puzzleBaseScore: baseBreakdown.puzzleBaseScore,
     });
     this.rewards = rewardEval.nextState;
     void saveRewards(this.rewards);
@@ -2454,7 +2676,6 @@ class SudokuApp {
       perfectBonus: rewardEval.perfectBonus,
       isPerfect: rewardEval.isPerfect,
       streakCount: rewardEval.streakCount,
-      streakBonusPercent: rewardEval.streakBonusPercent,
       streakBonus: rewardEval.streakBonus,
       dailyFirstWinBonus: rewardEval.dailyFirstWinBonus,
       isDailyFirstWin: rewardEval.isDailyFirstWin,
@@ -2467,6 +2688,8 @@ class SudokuApp {
     this.liveScore = breakdown.totalScore;
     this.lastSavedVariantTotal =
       this.getPlayerVariantTotal(this.puzzle.variant) + breakdown.totalScore;
+    this.lastSavedWeeklyTotal = this.getPlayerWeeklyScore() + breakdown.totalScore;
+    this.lastSavedAllTimeTotal = this.getPlayerTotalScore() + breakdown.totalScore;
     if (this.lastSavedVariantTotal > this.bestScore) {
       this.bestScore = this.lastSavedVariantTotal;
     }
@@ -2486,13 +2709,25 @@ class SudokuApp {
     this.paused = false;
     this.resetStreakOnFail();
     if (this.puzzle) {
-      this.deleteSavedGame(
-        makeSaveModeKey(this.puzzle.variant, this.puzzle.size, this.puzzle.difficulty)
-      );
+      this.deleteSavedGame(this.getActiveSaveModeKey(this.puzzle));
     }
     this.fireworks.stop();
     this.showResultModal(false);
     this.syncPlayingHUD();
+  }
+
+  private formatVictoryBannerText(): string {
+    if (!this.puzzle || !this.finalBreakdown) return '';
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    return (
+      formatAutoSaved(
+        lang,
+        this.finalBreakdown.totalScore,
+        this.lastSavedWeeklyTotal,
+        this.lastSavedAllTimeTotal
+      ) + (this.globalSyncedForRun ? ` ${b.lbGlobalSyncedSuffix}` : '')
+    );
   }
 
   private showResultModal(isWin: boolean): void {
@@ -2500,6 +2735,7 @@ class SudokuApp {
     const lang = this.settings.language;
     const b = getBundle(lang);
     const dName = b.difficulties[this.puzzle.difficulty].name;
+    const isDaily = Boolean(this.puzzle.dailyDate);
 
     const icon = byId('result-icon');
     const title = byId('result-title');
@@ -2508,23 +2744,37 @@ class SudokuApp {
     const autosaveBanner = byId('autosave-banner');
     const autosaveText = byId('autosave-text');
     const continueBtn = byId('btn-result-continue');
+    const againBtn = byId('btn-result-again');
+    const lbBtn = byId('btn-result-lb');
 
-    subtitle.textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} ${formatStageCompact(lang, this.puzzle.stage)} · ${formatTime(this.elapsedSeconds)}`;
+    againBtn.textContent = isDaily ? b.dailyReplayCta : b.newPuzzle;
+    lbBtn.textContent = b.viewLeaderboard;
+
+    subtitle.textContent = isDaily
+      ? `${this.puzzle.dailyDate} · ${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName}`
+      : `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} ${formatStageCompact(lang, this.puzzle.stage)} · ${formatTime(this.elapsedSeconds)}`;
     this.modalResult.classList.toggle('victory-mode', isWin);
 
     if (isWin && this.finalBreakdown) {
       icon.textContent = '★';
       icon.className = 'result-icon victory';
-      title.textContent = b.puzzleSolved;
+      title.textContent = isDaily ? b.dailyVictoryTitle : b.puzzleSolved;
       const bd = this.finalBreakdown;
+      const dailyHeroLine = isDaily
+        ? `<div class="score-line daily-time-hero"><span class="score-line-label">⏱ ${escapeHtml(b.dailyClearTimeLabel)}${this.dailyNewBestForRun ? ` <span class="score-line-tag">${escapeHtml(b.dailyNewBestTag)}</span>` : ''}</span><strong>${formatTime(this.elapsedSeconds)}</strong></div>`
+        : '';
+      const modeBonusLine =
+        bd.modeBonus > 0
+          ? `<div class="score-line bonus-earned"><span class="score-line-label">${escapeHtml(b.modeBonusLabel)} <span class="score-line-tag">${escapeHtml(formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size))}</span></span><strong>+${bd.modeBonus}</strong></div>`
+          : '';
       const perfectLine = bd.perfectBonus > 0
-        ? `<div class="score-line bonus-earned"><span class="score-line-label">${escapeHtml(b.perfectBonusLabel)} <span class="score-line-tag">+50%</span></span><strong>+${bd.perfectBonus.toLocaleString()}</strong></div>`
+        ? `<div class="score-line bonus-earned"><span class="score-line-label">${escapeHtml(b.perfectBonusLabel)}</span><strong>+${bd.perfectBonus}</strong></div>`
         : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.perfectBonusLabel)}</span><strong>—</strong></div>`;
       const streakLine = bd.streakBonus > 0
-        ? `<div class="score-line bonus-highlight"><span class="score-line-label">${escapeHtml(b.streakBonusLabel)} <span class="score-line-tag">🔥${bd.streakCount} +${bd.streakBonusPercent}%</span></span><strong>+${bd.streakBonus.toLocaleString()}</strong></div>`
+        ? `<div class="score-line bonus-highlight"><span class="score-line-label">${escapeHtml(b.streakBonusLabel)} <span class="score-line-tag">🔥${bd.streakCount}</span></span><strong>+${bd.streakBonus}</strong></div>`
         : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.streakBonusLabel)} (🔥${bd.streakCount})</span><strong>—</strong></div>`;
       const dailyLine = bd.dailyFirstWinBonus > 0
-        ? `<div class="score-line bonus-highlight"><span class="score-line-label">☀️ ${escapeHtml(b.dailyFirstWinLabel)}</span><strong>+${bd.dailyFirstWinBonus.toLocaleString()}</strong></div>`
+        ? `<div class="score-line bonus-highlight"><span class="score-line-label">☀️ ${escapeHtml(b.dailyFirstWinLabel)}</span><strong>+${bd.dailyFirstWinBonus}</strong></div>`
         : `<div class="score-line bonus-muted"><span class="score-line-label">${escapeHtml(b.dailyFirstWinLabel)}</span><strong>${escapeHtml(b.claimedShort)}</strong></div>`;
       const achChipsHtml =
         bd.newlyUnlockedAchievements.length > 0
@@ -2534,25 +2784,20 @@ class SudokuApp {
           : '';
       const achLine =
         bd.achievementBonus > 0
-          ? `<div class="score-line bonus-highlight"><span class="score-line-label">🏅 ${escapeHtml(b.achievementBonusLabel)}</span><strong>+${bd.achievementBonus.toLocaleString()}</strong></div>${achChipsHtml}`
+          ? `<div class="score-line bonus-highlight"><span class="score-line-label">🏅 ${escapeHtml(b.achievementBonusLabel)}</span><strong>+${bd.achievementBonus}</strong></div>${achChipsHtml}`
           : '';
 
       breakdownEl.innerHTML = `
-        <div class="score-line"><span class="score-line-label">${escapeHtml(b.basePlacement)} <span class="score-line-tag">×${bd.difficultyMultiplier}</span></span><strong>+${bd.puzzleBaseScore.toLocaleString()}</strong></div>
+        ${dailyHeroLine}
+        <div class="score-line"><span class="score-line-label">${escapeHtml(b.basePlacement)} <span class="score-line-tag">${escapeHtml(dName)}</span></span><strong>+${bd.basePoints}</strong></div>
+        ${modeBonusLine}
         ${perfectLine}
         ${streakLine}
         ${dailyLine}
         ${achLine}
-        <div class="score-line total"><span>${escapeHtml(b.totalEarnedLabel)}</span><strong>${bd.totalScore.toLocaleString()}</strong></div>
+        <div class="score-line total"><span>${escapeHtml(b.totalEarnedLabel)}</span><strong>+${bd.totalScore} ${escapeHtml(b.ptsUnit)}</strong></div>
       `;
-      autosaveText.textContent =
-        formatAutoSaved(
-          lang,
-          this.nickname,
-          this.puzzle.variant,
-          bd.totalScore,
-          this.lastSavedVariantTotal
-        ) + (this.globalSyncedForRun ? ` ${b.lbGlobalSyncedSuffix}` : '');
+      autosaveText.textContent = this.formatVictoryBannerText();
       autosaveBanner.classList.remove('hidden');
       continueBtn.classList.add('hidden');
     } else {
@@ -2579,9 +2824,14 @@ class SudokuApp {
     const puzzleVariant = this.puzzle.variant;
     const puzzleSize = this.puzzle.size;
     const puzzleDifficulty = this.puzzle.difficulty;
+    const puzzleDailyDate = this.puzzle.dailyDate;
     const scoreDelta = this.finalBreakdown.totalScore;
+    const clearTimeSeconds = Math.max(1, Math.round(this.elapsedSeconds));
+    const mistakes = this.mistakes;
+    const hintsUsed = this.hintsUsed;
     const cleaned = sanitizeNickname(this.nickname, this.settings.language);
     this.nickname = cleaned;
+    const currentWeekKey = getCurrentWeekKey();
 
     const result = await addLeaderboardEntry({
       nickname: cleaned,
@@ -2591,12 +2841,32 @@ class SudokuApp {
       size: puzzleSize,
       difficulty: puzzleDifficulty,
       score: scoreDelta,
-      timeSeconds: Math.round(this.elapsedSeconds),
-      mistakes: this.mistakes,
+      weeklyScore: scoreDelta,
+      weekKey: currentWeekKey,
+      timeSeconds: clearTimeSeconds,
+      mistakes,
     });
     this.leaderboard = result.entries;
     this.lastSavedVariantTotal = result.totalVariantScore;
+    this.lastSavedWeeklyTotal = this.getPlayerWeeklyScore(currentWeekKey);
+    this.lastSavedAllTimeTotal = this.getPlayerTotalScore();
     this.bestScore = Math.max(this.bestScore, result.totalVariantScore);
+
+    if (puzzleDailyDate) {
+      const compRes = await saveDailyCompletion(this.dailyCompletions, {
+        date: puzzleDailyDate,
+        variant: puzzleVariant,
+        difficulty: puzzleDifficulty,
+        bestTimeSeconds: clearTimeSeconds,
+        mistakes,
+        hintsUsed,
+        completedAt: Date.now(),
+      });
+      this.dailyCompletions = compRes.completions;
+      this.dailyNewBestForRun = compRes.isNewBest;
+      this.syncDailyChallengeCard();
+    }
+
     this.syncHomeProfileBar();
     if (this.lbTab === 'local') {
       this.renderLeaderboard();
@@ -2605,15 +2875,7 @@ class SudokuApp {
 
     const updateVictoryBanner = () => {
       if (this.won && this.gameOver && this.puzzle && this.finalBreakdown) {
-        const b = getBundle(this.settings.language);
-        byId('autosave-text').textContent =
-          formatAutoSaved(
-            this.settings.language,
-            this.nickname,
-            this.puzzle.variant,
-            this.finalBreakdown.totalScore,
-            this.lastSavedVariantTotal
-          ) + (this.globalSyncedForRun ? ` ${b.lbGlobalSyncedSuffix}` : '');
+        byId('autosave-text').textContent = this.formatVictoryBannerText();
       }
     };
     updateVictoryBanner();
@@ -2625,6 +2887,7 @@ class SudokuApp {
       country: this.countryCode,
       mode: puzzleVariant,
       score_delta: scoreDelta,
+      week_key: currentWeekKey,
     });
     if (remoteRes.ok) {
       this.globalSyncedForRun = true;
@@ -2715,7 +2978,14 @@ class SudokuApp {
             <div class="lb-tags">${variantName} · ${clearedTag}</div>
           </div>
           <div class="lb-score-col">
-            <div class="lb-score">${entry.total_score.toLocaleString()}</div>
+            <div class="lb-score-weekly">
+              <span class="lb-score-tag">${escapeHtml(b.weeklyScoreShort)}</span>
+              <span class="lb-score">${entry.weekly_score.toLocaleString()}</span>
+            </div>
+            <div class="lb-score-total">
+              <span>${escapeHtml(b.totalScoreShort)}</span>
+              <span class="lb-score-total-val">${entry.total_score.toLocaleString()}</span>
+            </div>
           </div>
         `;
         listEl.appendChild(row);
@@ -2723,10 +2993,21 @@ class SudokuApp {
       return;
     }
 
+    const currentWeekKey = getCurrentWeekKey();
     const isAllLocal = this.lbFilterVariant === 'all';
     const filtered = isAllLocal
-      ? aggregateLeaderboardAllModes(this.leaderboard)
-      : this.leaderboard.filter((entry) => entry.variant === this.lbFilterVariant);
+      ? aggregateLeaderboardAllModes(this.leaderboard, currentWeekKey)
+      : this.leaderboard
+          .filter((entry) => entry.variant === this.lbFilterVariant)
+          .slice()
+          .sort(
+            (a, b) =>
+              getEffectiveWeeklyScore(b, currentWeekKey) -
+                getEffectiveWeeklyScore(a, currentWeekKey) ||
+              b.score - a.score ||
+              a.timeSeconds - b.timeSeconds ||
+              b.createdAt - a.createdAt
+          );
 
     if (filtered.length === 0) {
       listEl.innerHTML = `<div class="lb-empty">${isAllLocal ? b.lbEmptyAll : b.lbEmpty}</div>`;
@@ -2751,6 +3032,7 @@ class SudokuApp {
       const flagHtml = flagCountry
         ? `<span class="lb-flag" title="${escapeHtml(flagLabel)}" aria-label="${escapeHtml(flagLabel)}">${renderFlagSvg(flagCountry.code, { className: 'flag-svg flag-svg-lb', width: 18, height: 12 })}</span>`
         : '';
+      const weeklyVal = getEffectiveWeeklyScore(entry, currentWeekKey);
       row.innerHTML = `
         <div class="lb-rank">#${idx + 1}</div>
         <div class="lb-main">
@@ -2759,11 +3041,17 @@ class SudokuApp {
             <div class="lb-name">${safeName}</div>
             ${isMe ? `<span class="lb-you-badge">${b.lbYouBadge}</span>` : ''}
           </div>
-          <div class="lb-tags">${variantName} · ${gamesTag}</div>
+          <div class="lb-tags">${variantName} · ${gamesTag} · ${formatTime(entry.timeSeconds)}</div>
         </div>
         <div class="lb-score-col">
-          <div class="lb-score">${entry.score.toLocaleString()}</div>
-          <div class="lb-time">${formatTime(entry.timeSeconds)}</div>
+          <div class="lb-score-weekly">
+            <span class="lb-score-tag">${escapeHtml(b.weeklyScoreShort)}</span>
+            <span class="lb-score">${weeklyVal.toLocaleString()}</span>
+          </div>
+          <div class="lb-score-total">
+            <span>${escapeHtml(b.totalScoreShort)}</span>
+            <span class="lb-score-total-val">${entry.score.toLocaleString()}</span>
+          </div>
         </div>
       `;
       listEl.appendChild(row);
@@ -2784,8 +3072,11 @@ class SudokuApp {
     this.paused = true;
     this.saveCurrentGame();
     const lang = this.settings.language;
-    const dName = getBundle(lang).difficulties[this.puzzle.difficulty].name;
-    byId('pause-summary').textContent = `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} ${formatStageCompact(lang, this.puzzle.stage)}`;
+    const b = getBundle(lang);
+    const dName = b.difficulties[this.puzzle.difficulty].name;
+    byId('pause-summary').textContent = this.puzzle.dailyDate
+      ? `${b.dailyChallengeTitle} · ${this.puzzle.dailyDate} · ${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)}`
+      : `${formatVariantModeTag(lang, this.puzzle.variant, this.puzzle.size)} · ${dName} ${formatStageCompact(lang, this.puzzle.stage)}`;
     this.modalPause.classList.remove('hidden');
     this.syncWindowState();
   }
@@ -2847,17 +3138,34 @@ class SudokuApp {
     if (!this.puzzle) return;
     const lang = this.settings.language;
     const b = getBundle(lang);
+    const isDaily = Boolean(this.puzzle.dailyDate);
+
+    const dailyBadge = byId('hud-daily-badge');
+    if (isDaily && this.puzzle.dailyDate) {
+      dailyBadge.textContent = `${b.dailyChallengeTitle} · ${this.puzzle.dailyDate}`;
+      dailyBadge.classList.remove('hidden');
+    } else {
+      dailyBadge.classList.add('hidden');
+    }
 
     byId('hud-progress').textContent = `${this.filledCount}/${this.puzzle.totalBlanks}`;
     byId('hud-timer').textContent = formatTime(this.elapsedSeconds);
-    byId('hud-best').textContent = this.getVariantTopScore(this.puzzle.variant).toLocaleString();
+    byId('lbl-best').textContent = isDaily ? b.dailyBestTimeLabel : b.best;
+    if (isDaily && this.puzzle.dailyDate) {
+      const comp = this.dailyCompletions[this.puzzle.dailyDate];
+      byId('hud-best').textContent = comp ? formatTime(comp.bestTimeSeconds) : '--:--';
+    } else {
+      byId('hud-best').textContent = this.getVariantTopScore(this.puzzle.variant).toLocaleString();
+    }
     byId('hud-variant-label').textContent = formatVariantModeTag(
       lang,
       this.puzzle.variant,
       this.puzzle.size
     );
     const diffEl = byId('hud-diff');
-    diffEl.textContent = `${b.difficulties[this.puzzle.difficulty].name} ${formatStageCompact(lang, this.puzzle.stage)}`;
+    diffEl.textContent = isDaily
+      ? b.difficulties[this.puzzle.difficulty].name
+      : `${b.difficulties[this.puzzle.difficulty].name} ${formatStageCompact(lang, this.puzzle.stage)}`;
     diffEl.classList.toggle('diff-expert', this.puzzle.difficulty === 'expert');
     byId('hud-score').textContent = this.liveScore.toLocaleString();
 
@@ -3064,13 +3372,20 @@ class SudokuApp {
   }
 
   private registerWindowHandle(): void {
+    const todayDate = getTodayUtcDateString();
+    const todayComp = this.dailyCompletions[todayDate];
+    const currentWeekKey = getCurrentWeekKey();
+    const initialWeeklyScore = this.getPlayerWeeklyScore(currentWeekKey);
+    const initialTotalScore = this.getPlayerTotalScore();
     window.game = {
       state: {
         screen: 'title',
         subScreen: 'title',
         language: this.settings.language,
         score: 0,
-        totalScore: this.getPlayerTotalScore(),
+        weeklyScore: initialWeeklyScore,
+        totalScore: initialTotalScore,
+        weekKey: currentWeekKey,
         lives: 3,
         mistakes: 0,
         maxMistakes: 3,
@@ -3078,6 +3393,10 @@ class SudokuApp {
         size: this.selectedSize,
         difficulty: this.selectedDifficulty,
         featuredMode: { ...this.featuredMode },
+        isDailyChallenge: false,
+        dailyDate: todayDate,
+        dailyCompleted: Boolean(todayComp),
+        dailyBestTime: todayComp ? todayComp.bestTimeSeconds : null,
         puzzleStage: 1,
         difficultyRating: 0,
         elapsedSeconds: 0,
@@ -3116,6 +3435,9 @@ class SudokuApp {
       ) => {
         this.startNewGame(variant, size, difficulty);
       },
+      startDailyChallenge: (dateOverride?: string) => {
+        this.startDailyChallenge(dateOverride);
+      },
       selectCell: (row: number, col: number) => this.selectCell(row, col),
       enterDigit: (digit: number) => this.enterDigit(digit),
       solveNextCell: () => this.solveNextCell(),
@@ -3139,6 +3461,12 @@ class SudokuApp {
   private syncWindowState(): void {
     if (!window.game) return;
     const s = window.game.state;
+    const todayDate = getTodayUtcDateString();
+    const activeDailyDate = this.puzzle?.dailyDate ?? todayDate;
+    const todayComp = this.dailyCompletions[todayDate];
+    const currentWeekKey = getCurrentWeekKey();
+    const weeklyScore = this.getPlayerWeeklyScore(currentWeekKey);
+    const totalScore = this.getPlayerTotalScore();
     s.screen =
       this.currentScreen === 'playing'
         ? this.gameOver
@@ -3148,7 +3476,9 @@ class SudokuApp {
     s.subScreen = this.currentScreen;
     s.language = this.settings.language;
     s.score = this.liveScore;
-    s.totalScore = this.getPlayerTotalScore();
+    s.weeklyScore = weeklyScore;
+    s.totalScore = totalScore;
+    s.weekKey = currentWeekKey;
     s.lives = Math.max(0, this.maxMistakes - this.mistakes);
     s.mistakes = this.mistakes;
     s.maxMistakes = this.maxMistakes;
@@ -3156,6 +3486,10 @@ class SudokuApp {
     s.size = this.selectedSize;
     s.difficulty = this.selectedDifficulty;
     s.featuredMode = { ...this.featuredMode };
+    s.isDailyChallenge = Boolean(this.puzzle?.dailyDate);
+    s.dailyDate = activeDailyDate;
+    s.dailyCompleted = Boolean(todayComp);
+    s.dailyBestTime = todayComp ? todayComp.bestTimeSeconds : null;
     s.puzzleStage = this.puzzle?.stage ?? 1;
     s.difficultyRating = this.puzzle?.difficultyRating ?? 0;
     s.elapsedSeconds = Math.round(this.elapsedSeconds * 100) / 100;

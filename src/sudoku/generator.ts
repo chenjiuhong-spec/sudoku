@@ -18,9 +18,16 @@ import {
   getWindowIndex,
 } from './rules';
 
+let activeRng: () => number = () => Math.random();
+let deterministicGeneration = false;
+
+function rand(): number {
+  return activeRng();
+}
+
 function shuffle<T>(arr: T[]): T[] {
   for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rand() * (i + 1));
     const tmp = arr[i];
     arr[i] = arr[j];
     arr[j] = tmp;
@@ -86,7 +93,7 @@ function generateBaseLatinBoxSolution(
     }
   }
 
-  if (boxRows === boxCols && Math.random() < 0.5) {
+  if (boxRows === boxCols && rand() < 0.5) {
     const transposed = makeEmptyGrid(size);
     for (let r = 0; r < size; r++) {
       for (let c = 0; c < size; c++) {
@@ -126,7 +133,7 @@ const NONCONSEC_FALLBACK_9X9: number[][] = [
 function applySquareSymmetry(grid: number[][]): number[][] {
   const n = grid.length;
   let cur = cloneGrid(grid);
-  const rot = Math.floor(Math.random() * 4);
+  const rot = Math.floor(rand() * 4);
   for (let k = 0; k < rot; k++) {
     const next = makeEmptyGrid(n);
     for (let r = 0; r < n; r++) {
@@ -134,10 +141,10 @@ function applySquareSymmetry(grid: number[][]): number[][] {
     }
     cur = next;
   }
-  if (Math.random() < 0.5) {
+  if (rand() < 0.5) {
     cur.reverse();
   }
-  if (Math.random() < 0.5) {
+  if (rand() < 0.5) {
     for (let r = 0; r < n; r++) cur[r].reverse();
   }
   return cur;
@@ -415,7 +422,7 @@ function generateNonConsecutive9x9Solution(): number[][] {
 
   // Symmetry-transformed verified Non-Consecutive fallback (preserves non-consecutiveness)
   let fb = applySquareSymmetry(NONCONSEC_FALLBACK_9X9);
-  if (Math.random() < 0.5) {
+  if (rand() < 0.5) {
     fb = fb.map((row) => row.map((v) => 10 - v));
   }
   return fb;
@@ -423,7 +430,7 @@ function generateNonConsecutive9x9Solution(): number[][] {
 
 function generateJigsaw9x9(): { regionMap: number[][]; solution: number[][] } {
   const baseTemplate =
-    JIGSAW_TEMPLATES[Math.floor(Math.random() * JIGSAW_TEMPLATES.length)];
+    JIGSAW_TEMPLATES[Math.floor(rand() * JIGSAW_TEMPLATES.length)];
   const transformed = applySquareSymmetry(baseTemplate);
   const perm = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8]);
   const regionMap = transformed.map((row) => row.map((id) => perm[id]));
@@ -1436,13 +1443,13 @@ function generateKillerCages(
   for (const [sr, sc] of coords) {
     if (assigned[sr][sc] !== -1) continue;
     const cageId = cages.length;
-    const roll = Math.random();
+    const roll = rand();
     const targetLen =
       roll < twoCellProb
         ? 2
         : roll < twoCellProb + 0.38
           ? 3
-          : difficulty === 'expert' && Math.random() < 0.35 + 0.25 * t
+          : difficulty === 'expert' && rand() < 0.35 + 0.25 * t
             ? 5
             : 4;
     const cells: Array<[number, number]> = [[sr, sc]];
@@ -1468,7 +1475,7 @@ function generateKillerCages(
         }
       }
       if (frontier.length === 0) break;
-      const [nr, nc] = frontier[Math.floor(Math.random() * frontier.length)];
+      const [nr, nc] = frontier[Math.floor(rand() * frontier.length)];
       assigned[nr][nc] = cageId;
       usedVals.add(solution[nr][nc]);
       cells.push([nr, nc]);
@@ -1928,8 +1935,11 @@ function carveClues(
   const [minRating, maxRating] = ratingBands[difficulty];
   const targetRating = minRating + (maxRating - minRating) * progress;
 
-  const maxAttempts =
-    difficulty === 'expert'
+  const maxAttempts = deterministicGeneration
+    ? difficulty === 'hard'
+      ? 2
+      : 2
+    : difficulty === 'expert'
       ? 6
       : difficulty === 'hard'
         ? 3
@@ -1944,7 +1954,7 @@ function carveClues(
   let bestScore = -Infinity;
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (attempt > 0) {
+    if (attempt > 0 && !deterministicGeneration) {
       const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0;
       if (elapsed > timeBudgetMs) break;
     }
@@ -2110,3 +2120,23 @@ export function generatePuzzle(
 
   return puzzle;
 }
+
+export function generateSeededPuzzle(
+  variant: VariantId,
+  requestedSize: GridSize,
+  difficulty: DifficultyId,
+  stage: number,
+  rng: () => number
+): PuzzleData {
+  const prevRng = activeRng;
+  const prevDet = deterministicGeneration;
+  activeRng = rng;
+  deterministicGeneration = true;
+  try {
+    return generatePuzzle(variant, requestedSize, difficulty, stage);
+  } finally {
+    activeRng = prevRng;
+    deterministicGeneration = prevDet;
+  }
+}
+

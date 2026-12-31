@@ -2,6 +2,7 @@ import { deleteState, loadState, saveState } from '@pillowfort/web-kit/platform'
 import {
   COUNTRIES,
   DIFFICULTIES,
+  DailyCompletionRecord,
   DifficultyId,
   FeaturedMode,
   GRID_SIZES,
@@ -15,7 +16,9 @@ import {
   ScoreBreakdown,
   VARIANTS,
   VariantId,
+  getCurrentWeekKey,
   getDifficultyConfig,
+  getEffectiveWeeklyScore,
   getGridSizeConfig,
   getVariantConfig,
 } from './types';
@@ -763,7 +766,8 @@ function makeLeaderboardVariantKey(
 }
 
 export function mergeLeaderboardByVariant(
-  entries: LeaderboardEntry[]
+  entries: LeaderboardEntry[],
+  currentWeekKey: string = getCurrentWeekKey()
 ): LeaderboardEntry[] {
   const byKey = new Map<string, LeaderboardEntry>();
   for (const entry of entries) {
@@ -773,19 +777,25 @@ export function mergeLeaderboardByVariant(
       typeof entry.gamesPlayed === 'number' && Number.isFinite(entry.gamesPlayed) && entry.gamesPlayed > 0
         ? Math.floor(entry.gamesPlayed)
         : 1;
+    const entryWeekly = getEffectiveWeeklyScore(entry, currentWeekKey);
     if (!prev) {
       byKey.set(key, {
         ...entry,
+        weeklyScore: entryWeekly,
+        weekKey: currentWeekKey,
         gamesPlayed: entryGames,
       });
     } else {
       const prevGames = prev.gamesPlayed ?? 1;
+      const prevWeekly = getEffectiveWeeklyScore(prev, currentWeekKey);
       const newer = entry.createdAt >= prev.createdAt ? entry : prev;
       byKey.set(key, {
         ...newer,
         playerId: newer.playerId ?? prev.playerId ?? entry.playerId,
         countryCode: newer.countryCode ?? prev.countryCode ?? entry.countryCode,
         score: prev.score + entry.score,
+        weeklyScore: prevWeekly + entryWeekly,
+        weekKey: currentWeekKey,
         timeSeconds: prev.timeSeconds + entry.timeSeconds,
         mistakes: prev.mistakes + entry.mistakes,
         gamesPlayed: prevGames + entryGames,
@@ -794,12 +804,17 @@ export function mergeLeaderboardByVariant(
     }
   }
   return Array.from(byKey.values()).sort(
-    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds || b.createdAt - a.createdAt
+    (a, b) =>
+      getEffectiveWeeklyScore(b, currentWeekKey) - getEffectiveWeeklyScore(a, currentWeekKey) ||
+      b.score - a.score ||
+      a.timeSeconds - b.timeSeconds ||
+      b.createdAt - a.createdAt
   );
 }
 
 export function aggregateLeaderboardAllModes(
-  entries: LeaderboardEntry[]
+  entries: LeaderboardEntry[],
+  currentWeekKey: string = getCurrentWeekKey()
 ): LeaderboardEntry[] {
   const byPlayer = new Map<string, LeaderboardEntry>();
   for (const entry of entries) {
@@ -809,19 +824,25 @@ export function aggregateLeaderboardAllModes(
       typeof entry.gamesPlayed === 'number' && Number.isFinite(entry.gamesPlayed) && entry.gamesPlayed > 0
         ? Math.floor(entry.gamesPlayed)
         : 1;
+    const entryWeekly = getEffectiveWeeklyScore(entry, currentWeekKey);
     if (!prev) {
       byPlayer.set(key, {
         ...entry,
+        weeklyScore: entryWeekly,
+        weekKey: currentWeekKey,
         gamesPlayed: entryGames,
       });
     } else {
       const prevGames = prev.gamesPlayed ?? 1;
+      const prevWeekly = getEffectiveWeeklyScore(prev, currentWeekKey);
       const newer = entry.createdAt >= prev.createdAt ? entry : prev;
       byPlayer.set(key, {
         ...newer,
         playerId: newer.playerId ?? prev.playerId ?? entry.playerId,
         countryCode: newer.countryCode ?? prev.countryCode ?? entry.countryCode,
         score: prev.score + entry.score,
+        weeklyScore: prevWeekly + entryWeekly,
+        weekKey: currentWeekKey,
         timeSeconds: prev.timeSeconds + entry.timeSeconds,
         mistakes: prev.mistakes + entry.mistakes,
         gamesPlayed: prevGames + entryGames,
@@ -830,7 +851,11 @@ export function aggregateLeaderboardAllModes(
     }
   }
   return Array.from(byPlayer.values()).sort(
-    (a, b) => b.score - a.score || a.timeSeconds - b.timeSeconds || b.createdAt - a.createdAt
+    (a, b) =>
+      getEffectiveWeeklyScore(b, currentWeekKey) - getEffectiveWeeklyScore(a, currentWeekKey) ||
+      b.score - a.score ||
+      a.timeSeconds - b.timeSeconds ||
+      b.createdAt - a.createdAt
   );
 }
 
@@ -902,6 +927,7 @@ export async function loadLeaderboard(): Promise<LeaderboardEntry[]> {
 export interface AddLeaderboardResult {
   entries: LeaderboardEntry[];
   totalVariantScore: number;
+  weeklyVariantScore: number;
   gamesPlayed: number;
 }
 
@@ -910,9 +936,14 @@ export async function addLeaderboardEntry(
 ): Promise<AddLeaderboardResult> {
   const list = await loadLeaderboard();
   const cleanName = sanitizeNickname(entry.nickname);
+  const currentWeekKey = entry.weekKey || getCurrentWeekKey();
+  const delta = Math.max(0, Math.round(entry.score));
   const fullEntry: LeaderboardEntry = {
     ...entry,
     nickname: cleanName,
+    score: delta,
+    weeklyScore: delta,
+    weekKey: currentWeekKey,
     gamesPlayed: 1,
     id: `run-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
     createdAt: Date.now(),
@@ -922,11 +953,14 @@ export async function addLeaderboardEntry(
   const key = makeLeaderboardVariantKey(fullEntry);
   const existingIdx = list.findIndex((e) => makeLeaderboardVariantKey(e) === key);
   let totalVariantScore = fullEntry.score;
+  let weeklyVariantScore = delta;
   let gamesPlayed = 1;
 
   if (existingIdx >= 0) {
     const existing = list[existingIdx];
-    totalVariantScore = existing.score + fullEntry.score;
+    const prevWeekly = getEffectiveWeeklyScore(existing, currentWeekKey);
+    totalVariantScore = existing.score + delta;
+    weeklyVariantScore = prevWeekly + delta;
     gamesPlayed = (existing.gamesPlayed ?? 1) + 1;
     list[existingIdx] = {
       ...existing,
@@ -936,6 +970,8 @@ export async function addLeaderboardEntry(
       size: fullEntry.size,
       difficulty: fullEntry.difficulty,
       score: totalVariantScore,
+      weeklyScore: weeklyVariantScore,
+      weekKey: currentWeekKey,
       timeSeconds: existing.timeSeconds + fullEntry.timeSeconds,
       mistakes: existing.mistakes + fullEntry.mistakes,
       gamesPlayed,
@@ -946,11 +982,11 @@ export async function addLeaderboardEntry(
     list.push(fullEntry);
   }
 
-  const trimmed = mergeLeaderboardByVariant(list).slice(0, 120);
+  const trimmed = mergeLeaderboardByVariant(list, currentWeekKey).slice(0, 120);
   await saveState(KEY_LEADERBOARD, trimmed);
   const topScore = trimmed.reduce((m, e) => Math.max(m, e.score), 0);
   await saveState(KEY_BEST_SCORE, topScore);
-  return { entries: trimmed, totalVariantScore, gamesPlayed };
+  return { entries: trimmed, totalVariantScore, weeklyVariantScore, gamesPlayed };
 }
 
 export async function loadBestScore(): Promise<number> {
@@ -958,10 +994,13 @@ export async function loadBestScore(): Promise<number> {
   return list.reduce((m, e) => Math.max(m, e.score), 0);
 }
 
-export function computeBasePoints(variant: VariantId, size: GridSize): number {
+export function computeModeBonus(variant: VariantId, size: GridSize): number {
   const variantCfg = getVariantConfig(variant);
   const sizeCfg = getGridSizeConfig(size);
-  return Math.max(1, Math.round(14 * variantCfg.scoreMultiplier * sizeCfg.scoreMultiplier));
+  if (variantCfg.supportsSizes) {
+    return sizeCfg.bonusPoints;
+  }
+  return variantCfg.bonusPoints;
 }
 
 export function computeLiveScore(params: {
@@ -972,10 +1011,10 @@ export function computeLiveScore(params: {
   totalBlanks: number;
 }): number {
   if (params.totalBlanks <= 0 || params.filledCount <= 0) return 0;
-  const basePoints = computeBasePoints(params.variant, params.size);
   const diffCfg = getDifficultyConfig(params.difficulty);
+  const puzzleBase = diffCfg.basePoints + computeModeBonus(params.variant, params.size);
   const progress = Math.min(1, Math.max(0, params.filledCount / params.totalBlanks));
-  return Math.round(basePoints * diffCfg.multiplier * progress);
+  return Math.round(puzzleBase * progress);
 }
 
 export function computeCompletionScore(params: {
@@ -987,38 +1026,18 @@ export function computeCompletionScore(params: {
   hintsUsed: number;
   liveScore?: number;
 }): ScoreBreakdown {
-  const variantCfg = getVariantConfig(params.variant);
-  const sizeCfg = getGridSizeConfig(params.size);
   const diffCfg = getDifficultyConfig(params.difficulty);
-
-  const basePoints = computeBasePoints(params.variant, params.size);
-
-  const par =
-    params.variant === 'samurai'
-      ? sizeCfg.parSeconds[params.difficulty] * 3.2
-      : sizeCfg.parSeconds[params.difficulty];
-  const speedRatio = Math.max(0, Math.min(1, (par - params.elapsedSeconds) / par));
-  const timeBonus = Math.round(4 * speedRatio * sizeCfg.scoreMultiplier * variantCfg.scoreMultiplier);
-
-  const mistakePenalty = params.mistakes * 1;
-  const hintPenalty = params.hintsUsed * 1;
-  const accuracyBonus = Math.max(0, 2 - mistakePenalty - hintPenalty);
-
-  const puzzleBaseScore = Math.max(
-    1,
-    Math.round((basePoints + timeBonus + accuracyBonus) * diffCfg.multiplier)
-  );
+  const basePoints = diffCfg.basePoints;
+  const modeBonus = computeModeBonus(params.variant, params.size);
+  const puzzleBaseScore = basePoints + modeBonus;
 
   return {
     basePoints,
-    timeBonus,
-    accuracyBonus,
-    difficultyMultiplier: diffCfg.multiplier,
+    modeBonus,
     puzzleBaseScore,
     perfectBonus: 0,
     isPerfect: params.mistakes === 0 && params.hintsUsed === 0,
     streakCount: 0,
-    streakBonusPercent: 0,
     streakBonus: 0,
     dailyFirstWinBonus: 0,
     isDailyFirstWin: false,
@@ -1046,6 +1065,10 @@ export function makeSaveModeKey(
   const vCfg = getVariantConfig(variant);
   const effectiveSize = vCfg.supportsSizes ? size : vCfg.defaultSize;
   return `${variant}_${effectiveSize}_${difficulty}`;
+}
+
+export function makeDailySaveModeKey(dateStr: string): string {
+  return `daily_${dateStr}`;
 }
 
 function isValidNumberGrid(raw: unknown, rows: number, cols: number): raw is number[][] {
@@ -1216,6 +1239,13 @@ export function sanitizeSavedGame(raw: unknown): SavedGameState | null {
         ? Math.floor(obj.stage)
         : 1;
 
+  const rawDailyDate =
+    typeof obj.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(obj.dailyDate)
+      ? obj.dailyDate
+      : typeof p.dailyDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.dailyDate)
+        ? p.dailyDate
+        : undefined;
+
   const puzzle: PuzzleData = {
     ...(p as PuzzleData),
     variant,
@@ -1234,6 +1264,7 @@ export function sanitizeSavedGame(raw: unknown): SavedGameState | null {
       typeof p.difficultyRating === 'number' && Number.isFinite(p.difficultyRating)
         ? p.difficultyRating
         : 0,
+    ...(rawDailyDate ? { dailyDate: rawDailyDate } : {}),
   };
 
   const board = obj.board.map((r) => r.slice());
@@ -1313,11 +1344,14 @@ export function sanitizeSavedGame(raw: unknown): SavedGameState | null {
     99,
     Math.max(0, Math.round((filledCount / Math.max(1, totalBlanks)) * 100))
   );
-  const modeKey = makeSaveModeKey(variant, size, difficulty);
+  const modeKey = rawDailyDate
+    ? makeDailySaveModeKey(rawDailyDate)
+    : makeSaveModeKey(variant, size, difficulty);
 
   return {
     version: 1,
     modeKey,
+    ...(rawDailyDate ? { dailyDate: rawDailyDate } : {}),
     variant,
     size,
     difficulty,
@@ -1474,4 +1508,134 @@ export async function loadAllSavedGames(): Promise<SavedGameState[]> {
   }
 
   return Array.from(byKey.values()).sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+// ============================================================================
+// Daily Challenge Completions
+// ============================================================================
+
+const KEY_DAILY_COMPLETIONS = 'sudoku_daily_completions_v1';
+const LOCAL_DAILY_COMPLETIONS_KEY = 'sudoku_daily_completions_v1';
+const MAX_DAILY_RECORDS = 60;
+
+export type DailyCompletionsMap = Record<string, DailyCompletionRecord>;
+
+function sanitizeDailyCompletionRecord(
+  dateKey: string,
+  raw: unknown
+): DailyCompletionRecord | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return null;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const obj = raw as Record<string, unknown>;
+  const variant =
+    typeof obj.variant === 'string' && VALID_VARIANT_IDS.has(obj.variant)
+      ? (obj.variant as VariantId)
+      : 'classic';
+  const difficulty =
+    typeof obj.difficulty === 'string' && VALID_DIFFICULTY_IDS.has(obj.difficulty)
+      ? (obj.difficulty as DifficultyId)
+      : 'medium';
+  const bestTimeSeconds =
+    typeof obj.bestTimeSeconds === 'number' &&
+    Number.isFinite(obj.bestTimeSeconds) &&
+    obj.bestTimeSeconds > 0
+      ? Math.max(1, Math.round(obj.bestTimeSeconds))
+      : 1;
+  const mistakes =
+    typeof obj.mistakes === 'number' && Number.isFinite(obj.mistakes) && obj.mistakes >= 0
+      ? Math.floor(obj.mistakes)
+      : 0;
+  const hintsUsed =
+    typeof obj.hintsUsed === 'number' && Number.isFinite(obj.hintsUsed) && obj.hintsUsed >= 0
+      ? Math.floor(obj.hintsUsed)
+      : 0;
+  const completedAt =
+    typeof obj.completedAt === 'number' && Number.isFinite(obj.completedAt) && obj.completedAt > 0
+      ? obj.completedAt
+      : Date.now();
+  return {
+    date: dateKey,
+    variant,
+    difficulty,
+    bestTimeSeconds,
+    mistakes,
+    hintsUsed,
+    completedAt,
+  };
+}
+
+function sanitizeDailyCompletionsMap(raw: unknown): DailyCompletionsMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const entries: Array<[string, DailyCompletionRecord]> = [];
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const clean = sanitizeDailyCompletionRecord(k, v);
+    if (clean) entries.push([k, clean]);
+  }
+  entries.sort((a, b) => b[0].localeCompare(a[0]));
+  const out: DailyCompletionsMap = {};
+  for (const [k, v] of entries.slice(0, MAX_DAILY_RECORDS)) {
+    out[k] = v;
+  }
+  return out;
+}
+
+export function readCachedDailyCompletions(): DailyCompletionsMap {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DAILY_COMPLETIONS_KEY);
+    if (!raw) return {};
+    return sanitizeDailyCompletionsMap(JSON.parse(raw) as unknown);
+  } catch {
+    return {};
+  }
+}
+
+export function writeCachedDailyCompletions(map: DailyCompletionsMap): void {
+  try {
+    window.localStorage.setItem(LOCAL_DAILY_COMPLETIONS_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export async function loadDailyCompletions(): Promise<DailyCompletionsMap> {
+  const local = readCachedDailyCompletions();
+  const remote = sanitizeDailyCompletionsMap(
+    await loadState<unknown>(KEY_DAILY_COMPLETIONS, null)
+  );
+  const merged: DailyCompletionsMap = { ...local };
+  for (const [date, rec] of Object.entries(remote)) {
+    const prev = merged[date];
+    if (!prev || rec.bestTimeSeconds < prev.bestTimeSeconds) {
+      merged[date] = rec;
+    }
+  }
+  const clean = sanitizeDailyCompletionsMap(merged);
+  writeCachedDailyCompletions(clean);
+  return clean;
+}
+
+export async function saveDailyCompletion(
+  current: DailyCompletionsMap,
+  record: DailyCompletionRecord
+): Promise<{ completions: DailyCompletionsMap; isNewBest: boolean; isFirstClearToday: boolean }> {
+  const prev = current[record.date];
+  const isFirstClearToday = !prev;
+  const isNewBest = !prev || record.bestTimeSeconds < prev.bestTimeSeconds;
+  const nextRecord: DailyCompletionRecord = prev
+    ? {
+        ...prev,
+        bestTimeSeconds: Math.min(prev.bestTimeSeconds, record.bestTimeSeconds),
+        mistakes: record.bestTimeSeconds < prev.bestTimeSeconds ? record.mistakes : prev.mistakes,
+        hintsUsed: record.bestTimeSeconds < prev.bestTimeSeconds ? record.hintsUsed : prev.hintsUsed,
+        completedAt: Math.max(prev.completedAt, record.completedAt),
+      }
+    : record;
+
+  const nextMap = sanitizeDailyCompletionsMap({
+    ...current,
+    [record.date]: nextRecord,
+  });
+  writeCachedDailyCompletions(nextMap);
+  void saveState(KEY_DAILY_COMPLETIONS, nextMap);
+  return { completions: nextMap, isNewBest, isFirstClearToday };
 }

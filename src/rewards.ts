@@ -11,10 +11,9 @@ import {
 const KEY_REWARDS = 'sudoku_rewards_v1';
 const LOCAL_REWARDS_KEY = 'sudoku_rewards_v1';
 
-export const DAILY_FIRST_WIN_BONUS = 20;
-export const PERFECT_CLEAR_BONUS_RATE = 0.5;
-export const STREAK_STEP_PERCENT = 10;
-export const STREAK_MAX_PERCENT = 50;
+export const DAILY_FIRST_WIN_BONUS = 2;
+export const STREAK_BONUS_MIN_STREAK = 2;
+export const STREAK_BONUS_POINTS = 1;
 
 export interface AchievementDefinition {
   id: AchievementId;
@@ -25,32 +24,32 @@ export interface AchievementDefinition {
 export const ACHIEVEMENTS: AchievementDefinition[] = [
   {
     id: 'first_clear',
-    bonusPoints: 15,
+    bonusPoints: 2,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>`,
   },
   {
     id: 'perfect_tactician',
-    bonusPoints: 25,
+    bonusPoints: 3,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline></svg>`,
   },
   {
     id: 'speed_solver',
-    bonusPoints: 25,
+    bonusPoints: 3,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg>`,
   },
   {
     id: 'streak_master',
-    bonusPoints: 30,
+    bonusPoints: 4,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"></path></svg>`,
   },
   {
     id: 'versatile_player',
-    bonusPoints: 35,
+    bonusPoints: 4,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg>`,
   },
   {
     id: 'expert_challenger',
-    bonusPoints: 40,
+    bonusPoints: 5,
     iconSvg: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"></path><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"></path><path d="M4 22h16"></path><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"></path><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"></path><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"></path></svg>`,
   },
 ];
@@ -74,9 +73,12 @@ export function isDailyWinClaimedToday(state: RewardsState, today = getLocalDate
   return state.lastDailyWinDate === today;
 }
 
-export function getStreakBonusPercent(streakCount: number): number {
-  if (streakCount <= 1) return 0;
-  return Math.min(STREAK_MAX_PERCENT, (streakCount - 1) * STREAK_STEP_PERCENT);
+export function getPerfectClearBonus(difficulty: DifficultyId): number {
+  return difficulty === 'hard' || difficulty === 'expert' ? 2 : 1;
+}
+
+export function getStreakBonusPoints(streakCount: number): number {
+  return streakCount >= STREAK_BONUS_MIN_STREAK ? STREAK_BONUS_POINTS : 0;
 }
 
 export function getSpeedThresholdSeconds(variant: VariantId, size: GridSize): number {
@@ -219,7 +221,6 @@ export interface VictoryRewardEvaluation {
   isPerfect: boolean;
   perfectBonus: number;
   streakCount: number;
-  streakBonusPercent: number;
   streakBonus: number;
   isDailyFirstWin: boolean;
   dailyFirstWinBonus: number;
@@ -236,7 +237,6 @@ export function applyVictoryRewards(
     elapsedSeconds: number;
     mistakes: number;
     hintsUsed: number;
-    puzzleBaseScore: number;
     today?: string;
   }
 ): VictoryRewardEvaluation {
@@ -244,17 +244,11 @@ export function applyVictoryRewards(
   const now = Date.now();
 
   const isPerfect = params.mistakes === 0 && params.hintsUsed === 0;
-  const perfectBonus = isPerfect
-    ? Math.max(1, Math.round(params.puzzleBaseScore * PERFECT_CLEAR_BONUS_RATE))
-    : 0;
+  const perfectBonus = isPerfect ? getPerfectClearBonus(params.difficulty) : 0;
 
   const streakCount = current.currentStreak + 1;
   const bestStreak = Math.max(current.bestStreak, streakCount);
-  const streakBonusPercent = getStreakBonusPercent(streakCount);
-  const streakBonus =
-    streakBonusPercent > 0
-      ? Math.max(1, Math.round(params.puzzleBaseScore * (streakBonusPercent / 100)))
-      : 0;
+  const streakBonus = getStreakBonusPoints(streakCount);
 
   const isDailyFirstWin = current.lastDailyWinDate !== today;
   const dailyFirstWinBonus = isDailyFirstWin ? DAILY_FIRST_WIN_BONUS : 0;
@@ -303,7 +297,6 @@ export function applyVictoryRewards(
     isPerfect,
     perfectBonus,
     streakCount,
-    streakBonusPercent,
     streakBonus,
     isDailyFirstWin,
     dailyFirstWinBonus,

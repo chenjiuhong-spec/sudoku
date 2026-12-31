@@ -33,6 +33,7 @@ export interface VariantConfig {
   supportsSizes: boolean;
   defaultSize: GridSize;
   scoreMultiplier: number;
+  bonusPoints: number;
 }
 
 export interface GridSizeConfig {
@@ -42,6 +43,7 @@ export interface GridSizeConfig {
   boxCols: number;
   symbolsDesc: string;
   scoreMultiplier: number;
+  bonusPoints: number;
   parSeconds: Record<DifficultyId, number>;
 }
 
@@ -49,6 +51,7 @@ export interface DifficultyConfig {
   id: DifficultyId;
   name: string;
   multiplier: number;
+  basePoints: number;
   tagline: string;
   clueRatio: number;
 }
@@ -107,6 +110,8 @@ export interface PuzzleData {
   stage: number;
   /** Estimated logical deduction difficulty rating */
   difficultyRating: number;
+  /** UTC YYYY-MM-DD date string when this puzzle is a Daily Challenge */
+  dailyDate?: string;
 }
 
 export interface MoveRecord {
@@ -350,7 +355,12 @@ export interface LeaderboardEntry {
   variant: VariantId;
   size: GridSize;
   difficulty: DifficultyId;
+  /** All-time cumulative score */
   score: number;
+  /** Cumulative score within the America/New_York ISO week identified by weekKey */
+  weeklyScore?: number;
+  /** ISO week key anchored to Monday 00:00 America/New_York (e.g. "2026-W53") */
+  weekKey?: string;
   timeSeconds: number;
   mistakes: number;
   gamesPlayed?: number;
@@ -361,14 +371,34 @@ export interface LeaderboardEntry {
 export type LeaderboardTab = 'global' | 'local';
 export type LeaderboardMode = VariantId | 'all';
 
+export interface DailyChallengeSpec {
+  date: string;
+  variant: VariantId;
+  size: GridSize;
+  difficulty: DifficultyId;
+  stage: number;
+}
+
+export interface DailyCompletionRecord {
+  date: string;
+  variant: VariantId;
+  difficulty: DifficultyId;
+  bestTimeSeconds: number;
+  mistakes: number;
+  hintsUsed: number;
+  completedAt: number;
+}
+
 export interface GlobalLeaderboardEntry {
   rank: number;
   player_id: string;
   player_name: string;
   country?: string;
   mode: LeaderboardMode;
+  weekly_score: number;
   total_score: number;
   games_cleared: number;
+  week_key?: string;
 }
 
 export interface GameSettings {
@@ -404,14 +434,11 @@ export interface RewardsState {
 
 export interface ScoreBreakdown {
   basePoints: number;
-  timeBonus: number;
-  accuracyBonus: number;
-  difficultyMultiplier: number;
+  modeBonus: number;
   puzzleBaseScore: number;
   perfectBonus: number;
   isPerfect: boolean;
   streakCount: number;
-  streakBonusPercent: number;
   streakBonus: number;
   dailyFirstWinBonus: number;
   isDailyFirstWin: boolean;
@@ -423,6 +450,7 @@ export interface ScoreBreakdown {
 export interface SavedGameState {
   version: 1;
   modeKey: string;
+  dailyDate?: string;
   variant: VariantId;
   size: GridSize;
   difficulty: DifficultyId;
@@ -452,7 +480,9 @@ export interface GameHandle {
     subScreen: ScreenId;
     language: Language;
     score: number;
+    weeklyScore: number;
     totalScore: number;
+    weekKey: string;
     lives: number;
     mistakes: number;
     maxMistakes: number;
@@ -460,6 +490,10 @@ export interface GameHandle {
     size: GridSize;
     difficulty: DifficultyId;
     featuredMode: FeaturedMode;
+    isDailyChallenge: boolean;
+    dailyDate: string;
+    dailyCompleted: boolean;
+    dailyBestTime: number | null;
     puzzleStage: number;
     difficultyRating: number;
     elapsedSeconds: number;
@@ -486,6 +520,7 @@ export interface GameHandle {
   resume(): void;
   setLanguage(lang: Language): void;
   startQuickGame(variant?: VariantId, size?: GridSize, difficulty?: DifficultyId): void;
+  startDailyChallenge(dateOverride?: string): void;
   selectCell(row: number, col: number): void;
   enterDigit(digit: number): void;
   solveNextCell(): boolean;
@@ -511,6 +546,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: true,
     defaultSize: 9,
     scoreMultiplier: 1.0,
+    bonusPoints: 0,
   },
   {
     id: 'killer',
@@ -521,6 +557,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.45,
+    bonusPoints: 1,
   },
   {
     id: 'jigsaw',
@@ -531,6 +568,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.35,
+    bonusPoints: 0,
   },
   {
     id: 'consecutive',
@@ -541,6 +579,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.35,
+    bonusPoints: 0,
   },
   {
     id: 'nonconsecutive',
@@ -551,6 +590,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.4,
+    bonusPoints: 1,
   },
   {
     id: 'window',
@@ -561,6 +601,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.35,
+    bonusPoints: 0,
   },
   {
     id: 'skyscraper',
@@ -571,6 +612,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 6,
     scoreMultiplier: 1.3,
+    bonusPoints: 0,
   },
   {
     id: 'arrow',
@@ -581,6 +623,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.4,
+    bonusPoints: 1,
   },
   {
     id: 'diagonal',
@@ -591,6 +634,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.25,
+    bonusPoints: 0,
   },
   {
     id: 'oddeven',
@@ -601,6 +645,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.2,
+    bonusPoints: 0,
   },
   {
     id: 'samurai',
@@ -611,6 +656,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 2.2,
+    bonusPoints: 2,
   },
   {
     id: 'cubenet',
@@ -621,6 +667,7 @@ export const VARIANTS: VariantConfig[] = [
     supportsSizes: false,
     defaultSize: 9,
     scoreMultiplier: 1.6,
+    bonusPoints: 1,
   },
 ];
 
@@ -632,6 +679,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 2,
     symbolsDesc: '1 – 4',
     scoreMultiplier: 0.6,
+    bonusPoints: 0,
     parSeconds: { easy: 45, medium: 75, hard: 110, expert: 150 },
   },
   {
@@ -641,6 +689,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 3,
     symbolsDesc: '1 – 6',
     scoreMultiplier: 0.85,
+    bonusPoints: 0,
     parSeconds: { easy: 120, medium: 180, hard: 260, expert: 360 },
   },
   {
@@ -650,6 +699,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 3,
     symbolsDesc: '1 – 9',
     scoreMultiplier: 1.0,
+    bonusPoints: 0,
     parSeconds: { easy: 300, medium: 480, hard: 720, expert: 1020 },
   },
   {
@@ -659,6 +709,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 4,
     symbolsDesc: '1–9, A–C',
     scoreMultiplier: 1.6,
+    bonusPoints: 1,
     parSeconds: { easy: 600, medium: 900, hard: 1200, expert: 1650 },
   },
   {
@@ -668,6 +719,7 @@ export const GRID_SIZES: GridSizeConfig[] = [
     boxCols: 4,
     symbolsDesc: '1–9, A–G',
     scoreMultiplier: 2.4,
+    bonusPoints: 2,
     parSeconds: { easy: 960, medium: 1400, hard: 1800, expert: 2400 },
   },
 ];
@@ -677,31 +729,191 @@ export const DIFFICULTIES: DifficultyConfig[] = [
     id: 'easy',
     name: 'Easy',
     multiplier: 1,
-    tagline: 'Relaxed logic · Generous clues',
+    basePoints: 1,
+    tagline: 'Relaxed logic · +1 pt',
     clueRatio: 0.56,
   },
   {
     id: 'medium',
     name: 'Medium',
     multiplier: 2,
-    tagline: 'Balanced challenge · 2× Score',
+    basePoints: 3,
+    tagline: 'Balanced challenge · +3 pts',
     clueRatio: 0.44,
   },
   {
     id: 'hard',
     name: 'Hard',
     multiplier: 3,
-    tagline: 'Deep deduction · 3× Score',
+    basePoints: 5,
+    tagline: 'Deep deduction · +5 pts',
     clueRatio: 0.34,
   },
   {
     id: 'expert',
     name: 'Expert',
     multiplier: 5,
-    tagline: 'Extreme deduction · 5× Score',
+    basePoints: 8,
+    tagline: 'Extreme deduction · +8 pts',
     clueRatio: 0.25,
   },
 ];
+
+export const WEEKLY_RESET_TIMEZONE = 'America/New_York';
+
+interface ZonedDateParts {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+  second: number;
+}
+
+let nyDateTimeFormatter: Intl.DateTimeFormat | null = null;
+
+function getNyFormatter(): Intl.DateTimeFormat | null {
+  if (nyDateTimeFormatter) return nyDateTimeFormatter;
+  try {
+    nyDateTimeFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: WEEKLY_RESET_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+    });
+    return nyDateTimeFormatter;
+  } catch {
+    return null;
+  }
+}
+
+function getNewYorkDateParts(date: Date): ZonedDateParts {
+  const formatter = getNyFormatter();
+  if (formatter) {
+    try {
+      const parts = formatter.formatToParts(date);
+      let year = 0;
+      let month = 0;
+      let day = 0;
+      let hour = 0;
+      let minute = 0;
+      let second = 0;
+      for (const p of parts) {
+        if (p.type === 'year') year = Number(p.value);
+        else if (p.type === 'month') month = Number(p.value);
+        else if (p.type === 'day') day = Number(p.value);
+        else if (p.type === 'hour') hour = Number(p.value) % 24;
+        else if (p.type === 'minute') minute = Number(p.value);
+        else if (p.type === 'second') second = Number(p.value);
+      }
+      if (year > 0 && month > 0 && day > 0) {
+        return { year, month, day, hour, minute, second };
+      }
+    } catch {
+      // Fall through to EST fallback
+    }
+  }
+  // Fallback: fixed UTC-5 (EST) if Intl timezone data is unavailable
+  const est = new Date(date.getTime() - 5 * 3600000);
+  return {
+    year: est.getUTCFullYear(),
+    month: est.getUTCMonth() + 1,
+    day: est.getUTCDate(),
+    hour: est.getUTCHours(),
+    minute: est.getUTCMinutes(),
+    second: est.getUTCSeconds(),
+  };
+}
+
+function newYorkWallTimeToUtcDate(
+  year: number,
+  month: number,
+  day: number,
+  hour = 0,
+  minute = 0,
+  second = 0
+): Date {
+  const desiredAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  // Start with standard EST offset (+5h from wall time to UTC) and refine via Intl
+  let guessMs = desiredAsUtcMs + 5 * 3600000;
+  for (let i = 0; i < 3; i++) {
+    const actual = getNewYorkDateParts(new Date(guessMs));
+    const actualAsUtcMs = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      actual.second
+    );
+    const diffMs = desiredAsUtcMs - actualAsUtcMs;
+    if (diffMs === 0) break;
+    guessMs += diffMs;
+  }
+  return new Date(guessMs);
+}
+
+/**
+ * Returns the ISO-8601 week key (e.g. "2026-W53") anchored to Monday 00:00
+ * in America/New_York (automatically handling EST/EDT).
+ */
+export function getCurrentWeekKey(date: Date = new Date()): string {
+  const ny = getNewYorkDateParts(date);
+  const nyDateUtc = new Date(Date.UTC(ny.year, ny.month - 1, ny.day));
+  // ISO-8601 week day: Monday = 1 ... Sunday = 7
+  const dayNum = nyDateUtc.getUTCDay() || 7;
+  // Shift to Thursday of the same ISO week to determine ISO week-year
+  nyDateUtc.setUTCDate(nyDateUtc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(nyDateUtc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((nyDateUtc.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${nyDateUtc.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+/**
+ * Returns the exact UTC Date corresponding to the next Monday 00:00:00
+ * in America/New_York (EST/EDT aware).
+ */
+export function getNextWeeklyResetDate(now: Date = new Date()): Date {
+  const ny = getNewYorkDateParts(now);
+  const nyDateUtc = new Date(Date.UTC(ny.year, ny.month - 1, ny.day));
+  const isoDay = nyDateUtc.getUTCDay() || 7; // Monday = 1 ... Sunday = 7
+  const daysUntilNextMonday = 8 - isoDay;
+  nyDateUtc.setUTCDate(nyDateUtc.getUTCDate() + daysUntilNextMonday);
+  return newYorkWallTimeToUtcDate(
+    nyDateUtc.getUTCFullYear(),
+    nyDateUtc.getUTCMonth() + 1,
+    nyDateUtc.getUTCDate(),
+    0,
+    0,
+    0
+  );
+}
+
+export function getEffectiveWeeklyScore(
+  entry: Pick<LeaderboardEntry, 'score' | 'weeklyScore' | 'weekKey' | 'createdAt'>,
+  currentWeekKey: string = getCurrentWeekKey()
+): number {
+  if (typeof entry.weekKey === 'string' && entry.weekKey.trim() !== '') {
+    if (entry.weekKey !== currentWeekKey) return 0;
+    const raw = entry.weeklyScore;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  }
+  // Legacy entries saved before weekly tracking: credit toward current week only if created in this week
+  if (
+    typeof entry.createdAt === 'number' &&
+    Number.isFinite(entry.createdAt) &&
+    entry.createdAt > 0 &&
+    getCurrentWeekKey(new Date(entry.createdAt)) === currentWeekKey
+  ) {
+    const raw = entry.weeklyScore ?? entry.score;
+    return typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 0;
+  }
+  return 0;
+}
 
 const SYMBOLS = '123456789ABCDEFG';
 

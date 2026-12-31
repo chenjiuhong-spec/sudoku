@@ -1,4 +1,10 @@
-import { GlobalLeaderboardEntry, LeaderboardMode, VARIANTS, VariantId } from './types';
+import {
+  GlobalLeaderboardEntry,
+  LeaderboardMode,
+  VARIANTS,
+  VariantId,
+  getCurrentWeekKey,
+} from './types';
 
 export const WORKER_BASE_URL = 'https://sudoku-score.aishiping.workers.dev';
 
@@ -13,10 +19,12 @@ export interface SubmitScorePayload {
   country?: string;
   mode: VariantId;
   score_delta: number;
+  week_key?: string;
 }
 
 export interface SubmitScoreResult {
   ok: boolean;
+  weeklyScore?: number;
   totalScore?: number;
   gamesCleared?: number;
   reason?: GlobalLeaderboardErrorReason;
@@ -101,6 +109,7 @@ export async function submitGlobalScore(
   const startedAt = Date.now();
   try {
     const country = normalizeCountryCode(payload.country);
+    const weekKey = payload.week_key || getCurrentWeekKey();
     const res = await fetchWithTimeout(
       buildWorkerUrl('/api/score'),
       {
@@ -114,6 +123,7 @@ export async function submitGlobalScore(
           ...(country ? { country } : {}),
           mode: payload.mode,
           score_delta: Math.max(0, Math.round(payload.score_delta)),
+          week_key: weekKey,
         }),
       },
       SUBMIT_TIMEOUT_MS
@@ -131,13 +141,19 @@ export async function submitGlobalScore(
           : typeof data.totalScore === 'number'
             ? data.totalScore
             : undefined;
+      const weeklyScore =
+        typeof data.weekly_score === 'number'
+          ? data.weekly_score
+          : typeof data.weeklyScore === 'number'
+            ? data.weeklyScore
+            : undefined;
       const gamesCleared =
         typeof data.games_cleared === 'number'
           ? data.games_cleared
           : typeof data.gamesCleared === 'number'
             ? data.gamesCleared
             : undefined;
-      return { ok: true, totalScore, gamesCleared };
+      return { ok: true, weeklyScore, totalScore, gamesCleared };
     } catch {
       return { ok: true };
     }
@@ -174,12 +190,13 @@ function parseNumber(val: unknown, fallback = 0): number {
 
 async function fetchSingleModeLeaderboard(
   mode: LeaderboardMode,
-  clampedLimit: number
+  clampedLimit: number,
+  weekKey: string
 ): Promise<FetchLeaderboardResult> {
   const startedAt = Date.now();
   try {
     const url = buildWorkerUrl(
-      `/api/leaderboard?mode=${encodeURIComponent(mode)}&limit=${clampedLimit}`
+      `/api/leaderboard?mode=${encodeURIComponent(mode)}&limit=${clampedLimit}&week_key=${encodeURIComponent(weekKey)}`
     );
     const res = await fetchWithTimeout(
       url,
@@ -216,8 +233,20 @@ async function fetchSingleModeLeaderboard(
       const country = normalizeCountryCode(rec.country ?? rec.country_code ?? rec.countryCode);
       const totalScore = Math.max(
         0,
-        Math.round(parseNumber(rec.total_score ?? rec.totalScore ?? rec.score, 0))
+        Math.round(
+          parseNumber(
+            rec.total_score ?? rec.totalScore ?? rec.all_time_score ?? rec.allTimeScore ?? rec.score,
+            0
+          )
+        )
       );
+      const rawWeekly =
+        rec.weekly_score ?? rec.weeklyScore ?? rec.week_score ?? rec.weekScore;
+      // Gracefully fall back to total_score if backend hasn't been updated to return weekly_score yet
+      const weeklyScore =
+        rawWeekly !== undefined && rawWeekly !== null && String(rawWeekly).trim() !== ''
+          ? Math.max(0, Math.round(parseNumber(rawWeekly, 0)))
+          : totalScore;
       const gamesCleared = Math.max(
         0,
         Math.floor(
@@ -228,6 +257,12 @@ async function fetchSingleModeLeaderboard(
         )
       );
       const rank = Math.max(1, Math.floor(parseNumber(rec.rank, i + 1)));
+      const rowWeekKey =
+        typeof rec.week_key === 'string' && rec.week_key.trim()
+          ? rec.week_key.trim()
+          : typeof rec.weekKey === 'string' && rec.weekKey.trim()
+            ? rec.weekKey.trim()
+            : weekKey;
 
       entries.push({
         rank,
@@ -235,8 +270,10 @@ async function fetchSingleModeLeaderboard(
         player_name: playerName,
         ...(country ? { country } : {}),
         mode,
+        weekly_score: weeklyScore,
         total_score: totalScore,
         games_cleared: gamesCleared,
+        week_key: rowWeekKey,
       });
     }
 
@@ -252,9 +289,19 @@ async function fetchSingleModeLeaderboard(
   }
 }
 
+function compareGlobalEntries(a: GlobalLeaderboardEntry, b: GlobalLeaderboardEntry): number {
+  return (
+    b.weekly_score - a.weekly_score ||
+    b.total_score - a.total_score ||
+    b.games_cleared - a.games_cleared ||
+    a.player_name.localeCompare(b.player_name)
+  );
+}
+
 function aggregateGlobalEntries(
   perModeEntries: GlobalLeaderboardEntry[][],
-  limit: number
+  limit: number,
+  weekKey: string
 ): GlobalLeaderboardEntry[] {
   const byPlayer = new Map<string, GlobalLeaderboardEntry>();
   for (const list of perModeEntries) {
@@ -271,10 +318,13 @@ function aggregateGlobalEntries(
           player_name: entry.player_name,
           ...(entry.country ? { country: entry.country } : {}),
           mode: 'all',
+          weekly_score: entry.weekly_score,
           total_score: entry.total_score,
           games_cleared: entry.games_cleared,
+          week_key: entry.week_key ?? weekKey,
         });
       } else {
+        existing.weekly_score += entry.weekly_score;
         existing.total_score += entry.total_score;
         existing.games_cleared += entry.games_cleared;
         if (!existing.country && entry.country) {
@@ -292,12 +342,7 @@ function aggregateGlobalEntries(
   }
 
   const sorted = Array.from(byPlayer.values())
-    .sort(
-      (a, b) =>
-        b.total_score - a.total_score ||
-        b.games_cleared - a.games_cleared ||
-        a.player_name.localeCompare(b.player_name)
-    )
+    .sort(compareGlobalEntries)
     .slice(0, limit);
 
   for (let i = 0; i < sorted.length; i++) {
@@ -308,24 +353,27 @@ function aggregateGlobalEntries(
 
 export async function fetchGlobalLeaderboard(
   mode: LeaderboardMode,
-  limit = 50
+  limit = 50,
+  weekKey: string = getCurrentWeekKey()
 ): Promise<FetchLeaderboardResult> {
   const clampedLimit = Math.max(1, Math.min(100, Math.floor(limit)));
   if (mode !== 'all') {
-    return fetchSingleModeLeaderboard(mode, clampedLimit);
+    const res = await fetchSingleModeLeaderboard(mode, clampedLimit, weekKey);
+    if (!res.ok) return res;
+    const sorted = res.entries
+      .slice()
+      .sort(compareGlobalEntries)
+      .slice(0, clampedLimit)
+      .map((entry, idx) => ({ ...entry, rank: idx + 1 }));
+    return { ok: true, entries: sorted };
   }
 
   // First try the Worker's native ?mode=all endpoint
-  const direct = await fetchSingleModeLeaderboard('all', clampedLimit);
+  const direct = await fetchSingleModeLeaderboard('all', clampedLimit, weekKey);
   if (direct.ok && direct.entries.length > 0) {
     const sorted = direct.entries
       .slice()
-      .sort(
-        (a, b) =>
-          b.total_score - a.total_score ||
-          b.games_cleared - a.games_cleared ||
-          a.rank - b.rank
-      )
+      .sort(compareGlobalEntries)
       .slice(0, clampedLimit)
       .map((entry, idx) => ({
         ...entry,
@@ -343,7 +391,7 @@ export async function fetchGlobalLeaderboard(
   // Fallback: fetch all individual variant leaderboards in parallel and aggregate per player
   const perVariantLimit = Math.max(clampedLimit, 50);
   const settled = await Promise.allSettled(
-    VARIANTS.map((v) => fetchSingleModeLeaderboard(v.id, perVariantLimit))
+    VARIANTS.map((v) => fetchSingleModeLeaderboard(v.id, perVariantLimit, weekKey))
   );
 
   const succeededLists: GlobalLeaderboardEntry[][] = [];
@@ -364,6 +412,6 @@ export async function fetchGlobalLeaderboard(
 
   return {
     ok: true,
-    entries: aggregateGlobalEntries(succeededLists, clampedLimit),
+    entries: aggregateGlobalEntries(succeededLists, clampedLimit, weekKey),
   };
 }
