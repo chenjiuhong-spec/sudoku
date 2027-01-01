@@ -1,3 +1,4 @@
+import { unwrapSyncCodeString } from './storage';
 import {
   GlobalLeaderboardEntry,
   LeaderboardMode,
@@ -452,9 +453,13 @@ export async function fetchCloudPlayerProfile(
     };
   }
   const lowerTarget = target.toLowerCase();
+  const unwrappedLower = unwrapSyncCodeString(target).toLowerCase();
   const match =
     res.entries.find((e) => e.player_id === target) ??
-    res.entries.find((e) => e.player_id.trim().toLowerCase() === lowerTarget);
+    res.entries.find((e) => e.player_id.trim().toLowerCase() === lowerTarget) ??
+    (unwrappedLower
+      ? res.entries.find((e) => unwrapSyncCodeString(e.player_id).toLowerCase() === unwrappedLower)
+      : undefined);
   if (!match) {
     return { ok: true, found: false };
   }

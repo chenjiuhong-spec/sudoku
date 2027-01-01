@@ -263,7 +263,11 @@ export async function saveSettings(settings: GameSettings): Promise<void> {
 const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
 const LOCAL_DEVICE_DEFAULT_NAME_KEY = 'sudoku_device_default_name_v1';
 const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
-const KEY_PLAYER_ID = 'sudoku_player_id_v1';
+// Keep platform storage key distinct from LOCAL_PLAYER_ID_KEY so saveState's
+// localStorage fallback (which JSON.stringify's values) never overwrites the
+// plain-string localStorage cache with quoted/escaped JSON.
+const KEY_PLAYER_ID = 'sudoku_player_id_v2';
+const KEY_PLAYER_ID_LEGACY = 'sudoku_player_id_v1';
 const LEGACY_GENERIC_PLAYER_RE = /^(?:player|玩家)(?:[\s_#-]*\d{1,6})?$/i;
 const MAX_NICKNAME_LEN = 20;
 const SYNC_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -318,6 +322,55 @@ function hashString32(str: string, seed: number): number {
   return h >>> 0;
 }
 
+/**
+ * Repeatedly unwraps JSON-stringified / backslash-escaped player IDs or sync
+ * codes (e.g. `"\"\\\"0d099cd0-...\\\"\""`) back to the underlying raw string.
+ */
+export function unwrapSyncCodeString(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let cur = raw.trim();
+  for (let i = 0; i < 32; i++) {
+    if (!cur) return '';
+    if (cur.length >= 2 && cur.startsWith('"') && cur.endsWith('"')) {
+      try {
+        const parsed: unknown = JSON.parse(cur);
+        if (typeof parsed === 'string') {
+          const next = parsed.trim();
+          if (next === cur) break;
+          cur = next;
+          continue;
+        }
+      } catch {
+        // Fall through to manual unwrapping if outer quotes were mismatched
+      }
+    }
+    if (
+      cur.length >= 2 &&
+      ((cur.startsWith('"') && cur.endsWith('"')) ||
+        (cur.startsWith("'") && cur.endsWith("'")))
+    ) {
+      const inner = cur
+        .slice(1, -1)
+        .replace(/\\+"/g, '"')
+        .replace(/\\\\/g, '\\')
+        .trim();
+      if (inner !== cur) {
+        cur = inner;
+        continue;
+      }
+    }
+    if (/^[\\"'`]+/.test(cur) || /[\\"'`]+$/.test(cur)) {
+      const stripped = cur.replace(/^[\\"'`\s]+|[\\"'`\s]+$/g, '').trim();
+      if (stripped !== cur) {
+        cur = stripped;
+        continue;
+      }
+    }
+    break;
+  }
+  return cur.trim();
+}
+
 export function generateSyncCode(): string {
   const chars: string[] = [];
   for (let i = 0; i < 8; i++) {
@@ -327,7 +380,7 @@ export function generateSyncCode(): string {
 }
 
 export function migrateLegacySyncCode(raw: string): string {
-  const trimmed = raw.trim();
+  const trimmed = unwrapSyncCodeString(raw);
   if (!trimmed) return generateSyncCode();
 
   const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
@@ -359,7 +412,7 @@ export function migrateLegacySyncCode(raw: string): string {
 }
 
 export function extractLegacySyncCode(raw: string): string | null {
-  const trimmed = raw.trim();
+  const trimmed = unwrapSyncCodeString(raw);
   if (!trimmed) return null;
 
   const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
@@ -384,7 +437,7 @@ export function extractLegacySyncCode(raw: string): string | null {
 }
 
 export function normalizeSyncCode(raw: string): string | null {
-  const trimmed = raw.trim();
+  const trimmed = unwrapSyncCodeString(raw);
   if (!trimmed) return null;
 
   // Match canonical format SUDO-XXXX-XXXX (case-insensitive, optional dashes/spaces)
@@ -410,7 +463,7 @@ export function normalizeSyncCode(raw: string): string | null {
 export function hasCachedPlayerId(): boolean {
   try {
     const stored = window.localStorage.getItem(LOCAL_PLAYER_ID_KEY);
-    return typeof stored === 'string' && stored.trim().length >= 8;
+    return unwrapSyncCodeString(stored).length >= 8;
   } catch {
     return false;
   }
@@ -422,10 +475,11 @@ export function getOrCreatePlayerId(): string {
   }
   try {
     const stored = window.localStorage.getItem(LOCAL_PLAYER_ID_KEY);
-    if (typeof stored === 'string' && stored.trim().length >= 8) {
-      const migrated = migrateLegacySyncCode(stored);
+    const unwrapped = unwrapSyncCodeString(stored);
+    if (unwrapped.length >= 8) {
+      const migrated = migrateLegacySyncCode(unwrapped);
       memoryPlayerId = migrated;
-      if (migrated !== stored.trim()) {
+      if (stored !== migrated) {
         try {
           window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, migrated);
         } catch {
@@ -460,19 +514,22 @@ export function writeCachedPlayerId(playerId: string): string {
 
 export async function loadPlayerId(hadLocalAtBoot: boolean): Promise<string> {
   const current = getOrCreatePlayerId();
-  const remote = await loadState<string | null>(KEY_PLAYER_ID, null);
-  if (
-    !hadLocalAtBoot &&
-    typeof remote === 'string' &&
-    remote.trim().length >= 8
-  ) {
-    const migratedRemote = writeCachedPlayerId(remote);
-    if (migratedRemote !== remote.trim()) {
+  const remoteV2 = await loadState<string | null>(KEY_PLAYER_ID, null);
+  const remoteLegacy =
+    remoteV2 === null
+      ? await loadState<string | null>(KEY_PLAYER_ID_LEGACY, null)
+      : null;
+  const remoteUnwrapped = unwrapSyncCodeString(remoteV2 ?? remoteLegacy);
+  if (!hadLocalAtBoot && remoteUnwrapped.length >= 8) {
+    const migratedRemote = writeCachedPlayerId(remoteUnwrapped);
+    if (remoteV2 !== migratedRemote) {
       await saveState(KEY_PLAYER_ID, migratedRemote);
     }
     return migratedRemote;
   }
-  await saveState(KEY_PLAYER_ID, current);
+  if (remoteV2 !== current) {
+    await saveState(KEY_PLAYER_ID, current);
+  }
   return current;
 }
 
