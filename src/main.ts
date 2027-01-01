@@ -40,6 +40,7 @@ import {
   computeCompletionScore,
   computeLiveScore,
   deleteLocalSavedGame,
+  extractLegacySyncCode,
   getOrCreateDefaultNickname,
   getOrCreatePlayerId,
   hasCachedCustomNickname,
@@ -3354,6 +3355,7 @@ class SudokuApp {
     const lang = this.settings.language;
     const b = getBundle(lang);
     const normalized = normalizeSyncCode(rawInput);
+    const legacyId = extractLegacySyncCode(rawInput);
     if (!normalized) {
       this.setSyncStatus({ kind: 'invalid', tone: 'error' });
       this.audio.play('mistake');
@@ -3374,7 +3376,13 @@ class SudokuApp {
       const inputEl = byId<HTMLInputElement>('input-sync-code');
       inputEl.value = '';
 
-      const cloudRes = await fetchCloudPlayerProfile(this.playerId);
+      let cloudRes = await fetchCloudPlayerProfile(this.playerId);
+      if (cloudRes.ok && !cloudRes.found && legacyId && legacyId !== this.playerId) {
+        const legacyRes = await fetchCloudPlayerProfile(legacyId);
+        if (legacyRes.ok && legacyRes.found && legacyRes.profile) {
+          cloudRes = legacyRes;
+        }
+      }
       let restored = false;
       let message: string;
       let statusDesc: {

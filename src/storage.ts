@@ -266,9 +266,11 @@ const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
 const KEY_PLAYER_ID = 'sudoku_player_id_v1';
 const LEGACY_GENERIC_PLAYER_RE = /^(?:player|玩家)(?:[\s_#-]*\d{1,6})?$/i;
 const MAX_NICKNAME_LEN = 20;
-const SYNC_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const SYNC_CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SUDO_CODE_COMPACT_RE = /^SUDO([A-Z0-9]{8})$/i;
+const SUDO_CODE_COMPACT_RE = /^SUDO([A-Z0-9]{8})$/;
+const SUDO_LEGACY_SHORT_COMPACT_RE = /^SUDO([A-Z0-9]{6})$/;
+const LEGACY_LONG_ID_RE = /^(?!SUDO)[a-z0-9][a-z0-9_-]{15,63}$/i;
 
 const CUTE_ADJECTIVES_ZH = [
   '灵动', '聪明', '机智', '软萌', '元气', '闪亮', '星光', '绒毛',
@@ -302,6 +304,20 @@ function randomUint32(): number {
   return Math.floor(Math.random() * 0xffffffff);
 }
 
+function hashString32(str: string, seed: number): number {
+  let h = seed >>> 0;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85ebca6b) >>> 0;
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35) >>> 0;
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+
 export function generateSyncCode(): string {
   const chars: string[] = [];
   for (let i = 0; i < 8; i++) {
@@ -310,21 +326,82 @@ export function generateSyncCode(): string {
   return `SUDO-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`;
 }
 
+export function migrateLegacySyncCode(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return generateSyncCode();
+
+  const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
+  const modernMatch = SUDO_CODE_COMPACT_RE.exec(compact);
+  if (modernMatch) {
+    const body = modernMatch[1];
+    return `SUDO-${body.slice(0, 4)}-${body.slice(4, 8)}`;
+  }
+
+  const shortMatch = SUDO_LEGACY_SHORT_COMPACT_RE.exec(compact);
+  const seedInput = shortMatch
+    ? `SUDO-${shortMatch[1]}`
+    : UUID_RE.test(trimmed)
+      ? trimmed.toLowerCase()
+      : trimmed;
+
+  let h1 = hashString32(seedInput, 0x811c9dc5);
+  let h2 = hashString32(seedInput, 0x9e3779b1);
+  const chars: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    chars.push(SYNC_CODE_ALPHABET[h1 & 31]);
+    h1 >>>= 5;
+  }
+  for (let i = 0; i < 4; i++) {
+    chars.push(SYNC_CODE_ALPHABET[h2 & 31]);
+    h2 >>>= 5;
+  }
+  return `SUDO-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`;
+}
+
+export function extractLegacySyncCode(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
+  if (SUDO_CODE_COMPACT_RE.test(compact)) {
+    return null;
+  }
+
+  const shortMatch = SUDO_LEGACY_SHORT_COMPACT_RE.exec(compact);
+  if (shortMatch) {
+    return `SUDO-${shortMatch[1]}`;
+  }
+
+  if (UUID_RE.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  if (LEGACY_LONG_ID_RE.test(trimmed)) {
+    return trimmed;
+  }
+
+  return null;
+}
+
 export function normalizeSyncCode(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
 
-  // Match SUDO-XXXX-XXXX (accepting optional dashes or spaces)
+  // Match canonical format SUDO-XXXX-XXXX (case-insensitive, optional dashes/spaces)
   const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
-  const sudoMatch = SUDO_CODE_COMPACT_RE.exec(compact);
-  if (sudoMatch) {
-    const body = sudoMatch[1];
+  const modernMatch = SUDO_CODE_COMPACT_RE.exec(compact);
+  if (modernMatch) {
+    const body = modernMatch[1];
     return `SUDO-${body.slice(0, 4)}-${body.slice(4, 8)}`;
   }
 
-  // Backward compatibility: allow existing UUID player_ids
-  if (UUID_RE.test(trimmed)) {
-    return trimmed.toLowerCase();
+  // Gracefully migrate legacy SUDO-XXXXXX, UUID, or legacy long player IDs into SUDO-XXXX-XXXX
+  if (
+    SUDO_LEGACY_SHORT_COMPACT_RE.test(compact) ||
+    UUID_RE.test(trimmed) ||
+    LEGACY_LONG_ID_RE.test(trimmed)
+  ) {
+    return migrateLegacySyncCode(trimmed);
   }
 
   return null;
@@ -346,7 +423,15 @@ export function getOrCreatePlayerId(): string {
   try {
     const stored = window.localStorage.getItem(LOCAL_PLAYER_ID_KEY);
     if (typeof stored === 'string' && stored.trim().length >= 8) {
-      memoryPlayerId = stored.trim();
+      const migrated = migrateLegacySyncCode(stored);
+      memoryPlayerId = migrated;
+      if (migrated !== stored.trim()) {
+        try {
+          window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, migrated);
+        } catch {
+          // Ignore storage access errors
+        }
+      }
       return memoryPlayerId;
     }
   } catch {
@@ -363,7 +448,7 @@ export function getOrCreatePlayerId(): string {
 }
 
 export function writeCachedPlayerId(playerId: string): string {
-  const clean = playerId.trim();
+  const clean = migrateLegacySyncCode(playerId);
   memoryPlayerId = clean;
   try {
     window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, clean);
@@ -381,7 +466,11 @@ export async function loadPlayerId(hadLocalAtBoot: boolean): Promise<string> {
     typeof remote === 'string' &&
     remote.trim().length >= 8
   ) {
-    return writeCachedPlayerId(remote.trim());
+    const migratedRemote = writeCachedPlayerId(remote);
+    if (migratedRemote !== remote.trim()) {
+      await saveState(KEY_PLAYER_ID, migratedRemote);
+    }
+    return migratedRemote;
   }
   await saveState(KEY_PLAYER_ID, current);
   return current;
