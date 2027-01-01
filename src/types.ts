@@ -1,4 +1,88 @@
-export type Language = 'en' | 'zh';
+export type Language =
+  | 'en'
+  | 'zh-CN'
+  | 'zh-TW'
+  | 'ja'
+  | 'ko'
+  | 'es'
+  | 'fr'
+  | 'de'
+  | 'pt'
+  | 'it'
+  | 'ru'
+  | 'id'
+  | 'th'
+  | 'vi'
+  | 'ar'
+  | 'hi'
+  | 'tr'
+  | 'nl'
+  | 'pl'
+  | 'uk';
+
+export interface LanguageOption {
+  code: Language;
+  htmlLang: string;
+  shortLabel: string;
+  nativeName: string;
+}
+
+export const LANGUAGE_OPTIONS: readonly LanguageOption[] = [
+  { code: 'en', htmlLang: 'en', shortLabel: 'EN', nativeName: 'English' },
+  { code: 'zh-CN', htmlLang: 'zh-CN', shortLabel: '简中', nativeName: '简体中文' },
+  { code: 'zh-TW', htmlLang: 'zh-TW', shortLabel: '繁中', nativeName: '繁體中文' },
+  { code: 'ja', htmlLang: 'ja', shortLabel: '日本語', nativeName: '日本語' },
+  { code: 'ko', htmlLang: 'ko', shortLabel: '한국어', nativeName: '한국어' },
+  { code: 'es', htmlLang: 'es', shortLabel: 'ES', nativeName: 'Español' },
+  { code: 'fr', htmlLang: 'fr', shortLabel: 'FR', nativeName: 'Français' },
+  { code: 'de', htmlLang: 'de', shortLabel: 'DE', nativeName: 'Deutsch' },
+  { code: 'pt', htmlLang: 'pt', shortLabel: 'PT', nativeName: 'Português' },
+  { code: 'it', htmlLang: 'it', shortLabel: 'IT', nativeName: 'Italiano' },
+  { code: 'ru', htmlLang: 'ru', shortLabel: 'RU', nativeName: 'Русский' },
+  { code: 'id', htmlLang: 'id', shortLabel: 'ID', nativeName: 'Bahasa Indonesia' },
+  { code: 'th', htmlLang: 'th', shortLabel: 'ไทย', nativeName: 'ไทย' },
+  { code: 'vi', htmlLang: 'vi', shortLabel: 'VI', nativeName: 'Tiếng Việt' },
+  { code: 'ar', htmlLang: 'ar', shortLabel: 'AR', nativeName: 'العربية' },
+  { code: 'hi', htmlLang: 'hi', shortLabel: 'HI', nativeName: 'हिन्दी' },
+  { code: 'tr', htmlLang: 'tr', shortLabel: 'TR', nativeName: 'Türkçe' },
+  { code: 'nl', htmlLang: 'nl', shortLabel: 'NL', nativeName: 'Nederlands' },
+  { code: 'pl', htmlLang: 'pl', shortLabel: 'PL', nativeName: 'Polski' },
+  { code: 'uk', htmlLang: 'uk', shortLabel: 'UK', nativeName: 'Українська' },
+] as const;
+
+const VALID_LANGUAGE_CODES = new Set<string>(LANGUAGE_OPTIONS.map((o) => o.code));
+
+export function isValidLanguage(val: unknown): val is Language {
+  return typeof val === 'string' && VALID_LANGUAGE_CODES.has(val);
+}
+
+export function normalizeLanguage(val: unknown): Language | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (VALID_LANGUAGE_CODES.has(trimmed)) {
+    return trimmed as Language;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === 'zh' || lower === 'zh-cn' || lower === 'zh-hans' || lower === 'zh-sg') {
+    return 'zh-CN';
+  }
+  if (lower === 'zh-tw' || lower === 'zh-hk' || lower === 'zh-mo' || lower === 'zh-hant') {
+    return 'zh-TW';
+  }
+  if (VALID_LANGUAGE_CODES.has(lower)) {
+    return lower as Language;
+  }
+  const base = lower.split(/[-_]/)[0];
+  if (base && VALID_LANGUAGE_CODES.has(base)) {
+    return base as Language;
+  }
+  return null;
+}
+
+export function getLanguageOption(lang: Language): LanguageOption {
+  const normalized = normalizeLanguage(lang) ?? 'en';
+  return LANGUAGE_OPTIONS.find((o) => o.code === normalized) ?? LANGUAGE_OPTIONS[0];
+}
 
 export type VariantId =
   | 'classic'
@@ -134,7 +218,7 @@ export interface CountryOption {
 }
 
 export const COUNTRIES: CountryOption[] = [
-  // Featured / popular Sudoku regions first
+  // Featured / popular Sudoku regions & all 20 language-matched countries first
   { code: 'CN', flag: '🇨🇳', nameEn: 'China', nameZh: '中国' },
   { code: 'US', flag: '🇺🇸', nameEn: 'United States', nameZh: '美国' },
   { code: 'JP', flag: '🇯🇵', nameEn: 'Japan', nameZh: '日本' },
@@ -150,9 +234,18 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'MY', flag: '🇲🇾', nameEn: 'Malaysia', nameZh: '马来西亚' },
   { code: 'ES', flag: '🇪🇸', nameEn: 'Spain', nameZh: '西班牙' },
   { code: 'IT', flag: '🇮🇹', nameEn: 'Italy', nameZh: '意大利' },
+  { code: 'PT', flag: '🇵🇹', nameEn: 'Portugal', nameZh: '葡萄牙' },
   { code: 'BR', flag: '🇧🇷', nameEn: 'Brazil', nameZh: '巴西' },
+  { code: 'RU', flag: '🇷🇺', nameEn: 'Russia', nameZh: '俄罗斯' },
+  { code: 'ID', flag: '🇮🇩', nameEn: 'Indonesia', nameZh: '印度尼西亚' },
+  { code: 'TH', flag: '🇹🇭', nameEn: 'Thailand', nameZh: '泰国' },
+  { code: 'VN', flag: '🇻🇳', nameEn: 'Vietnam', nameZh: '越南' },
+  { code: 'SA', flag: '🇸🇦', nameEn: 'Saudi Arabia', nameZh: '沙特阿拉伯' },
   { code: 'IN', flag: '🇮🇳', nameEn: 'India', nameZh: '印度' },
+  { code: 'TR', flag: '🇹🇷', nameEn: 'Türkiye', nameZh: '土耳其' },
   { code: 'NL', flag: '🇳🇱', nameEn: 'Netherlands', nameZh: '荷兰' },
+  { code: 'PL', flag: '🇵🇱', nameEn: 'Poland', nameZh: '波兰' },
+  { code: 'UA', flag: '🇺🇦', nameEn: 'Ukraine', nameZh: '乌克兰' },
   { code: 'SE', flag: '🇸🇪', nameEn: 'Sweden', nameZh: '瑞典' },
   // All other countries and regions (A–Z)
   { code: 'AF', flag: '🇦🇫', nameEn: 'Afghanistan', nameZh: '阿富汗' },
@@ -225,7 +318,6 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'HN', flag: '🇭🇳', nameEn: 'Honduras', nameZh: '洪都拉斯' },
   { code: 'HU', flag: '🇭🇺', nameEn: 'Hungary', nameZh: '匈牙利' },
   { code: 'IS', flag: '🇮🇸', nameEn: 'Iceland', nameZh: '冰岛' },
-  { code: 'ID', flag: '🇮🇩', nameEn: 'Indonesia', nameZh: '印度尼西亚' },
   { code: 'IR', flag: '🇮🇷', nameEn: 'Iran', nameZh: '伊朗' },
   { code: 'IQ', flag: '🇮🇶', nameEn: 'Iraq', nameZh: '伊拉克' },
   { code: 'IE', flag: '🇮🇪', nameEn: 'Ireland', nameZh: '爱尔兰' },
@@ -283,12 +375,9 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'PY', flag: '🇵🇾', nameEn: 'Paraguay', nameZh: '巴拉圭' },
   { code: 'PE', flag: '🇵🇪', nameEn: 'Peru', nameZh: '秘鲁' },
   { code: 'PH', flag: '🇵🇭', nameEn: 'Philippines', nameZh: '菲律宾' },
-  { code: 'PL', flag: '🇵🇱', nameEn: 'Poland', nameZh: '波兰' },
-  { code: 'PT', flag: '🇵🇹', nameEn: 'Portugal', nameZh: '葡萄牙' },
   { code: 'PR', flag: '🇵🇷', nameEn: 'Puerto Rico', nameZh: '波多黎各' },
   { code: 'QA', flag: '🇶🇦', nameEn: 'Qatar', nameZh: '卡塔尔' },
   { code: 'RO', flag: '🇷🇴', nameEn: 'Romania', nameZh: '罗马尼亚' },
-  { code: 'RU', flag: '🇷🇺', nameEn: 'Russia', nameZh: '俄罗斯' },
   { code: 'RW', flag: '🇷🇼', nameEn: 'Rwanda', nameZh: '卢旺达' },
   { code: 'KN', flag: '🇰🇳', nameEn: 'St. Kitts & Nevis', nameZh: '圣基茨和尼维斯' },
   { code: 'LC', flag: '🇱🇨', nameEn: 'Saint Lucia', nameZh: '圣卢西亚' },
@@ -296,7 +385,6 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'WS', flag: '🇼🇸', nameEn: 'Samoa', nameZh: '萨摩亚' },
   { code: 'SM', flag: '🇸🇲', nameEn: 'San Marino', nameZh: '圣马力诺' },
   { code: 'ST', flag: '🇸🇹', nameEn: 'São Tomé & Príncipe', nameZh: '圣多美和普林西比' },
-  { code: 'SA', flag: '🇸🇦', nameEn: 'Saudi Arabia', nameZh: '沙特阿拉伯' },
   { code: 'SN', flag: '🇸🇳', nameEn: 'Senegal', nameZh: '塞内加尔' },
   { code: 'RS', flag: '🇷🇸', nameEn: 'Serbia', nameZh: '塞尔维亚' },
   { code: 'SC', flag: '🇸🇨', nameEn: 'Seychelles', nameZh: '塞舌尔' },
@@ -314,24 +402,20 @@ export const COUNTRIES: CountryOption[] = [
   { code: 'SY', flag: '🇸🇾', nameEn: 'Syria', nameZh: '叙利亚' },
   { code: 'TJ', flag: '🇹🇯', nameEn: 'Tajikistan', nameZh: '塔吉克斯坦' },
   { code: 'TZ', flag: '🇹🇿', nameEn: 'Tanzania', nameZh: '坦桑尼亚' },
-  { code: 'TH', flag: '🇹🇭', nameEn: 'Thailand', nameZh: '泰国' },
   { code: 'TL', flag: '🇹🇱', nameEn: 'Timor-Leste', nameZh: '东帝汶' },
   { code: 'TG', flag: '🇹🇬', nameEn: 'Togo', nameZh: '多哥' },
   { code: 'TO', flag: '🇹🇴', nameEn: 'Tonga', nameZh: '汤加' },
   { code: 'TT', flag: '🇹🇹', nameEn: 'Trinidad & Tobago', nameZh: '特立尼达和多巴哥' },
   { code: 'TN', flag: '🇹🇳', nameEn: 'Tunisia', nameZh: '突尼斯' },
-  { code: 'TR', flag: '🇹🇷', nameEn: 'Türkiye', nameZh: '土耳其' },
   { code: 'TM', flag: '🇹🇲', nameEn: 'Turkmenistan', nameZh: '土库曼斯坦' },
   { code: 'TV', flag: '🇹🇻', nameEn: 'Tuvalu', nameZh: '图瓦卢' },
   { code: 'UG', flag: '🇺🇬', nameEn: 'Uganda', nameZh: '乌干达' },
-  { code: 'UA', flag: '🇺🇦', nameEn: 'Ukraine', nameZh: '乌克兰' },
   { code: 'AE', flag: '🇦🇪', nameEn: 'UAE', nameZh: '阿联酋' },
   { code: 'UY', flag: '🇺🇾', nameEn: 'Uruguay', nameZh: '乌拉圭' },
   { code: 'UZ', flag: '🇺🇿', nameEn: 'Uzbekistan', nameZh: '乌兹别克斯坦' },
   { code: 'VU', flag: '🇻🇺', nameEn: 'Vanuatu', nameZh: '瓦努阿图' },
   { code: 'VA', flag: '🇻🇦', nameEn: 'Vatican City', nameZh: '梵蒂冈' },
   { code: 'VE', flag: '🇻🇪', nameEn: 'Venezuela', nameZh: '委内瑞拉' },
-  { code: 'VN', flag: '🇻🇳', nameEn: 'Vietnam', nameZh: '越南' },
   { code: 'YE', flag: '🇾🇪', nameEn: 'Yemen', nameZh: '也门' },
   { code: 'ZM', flag: '🇿🇲', nameEn: 'Zambia', nameZh: '赞比亚' },
   { code: 'ZW', flag: '🇿🇼', nameEn: 'Zimbabwe', nameZh: '津巴布韦' },
@@ -510,6 +594,7 @@ export interface GameHandle {
     unlockedAchievementsCount: number;
     unlockedAchievements: AchievementId[];
     playerId: string;
+    syncCode: string;
     playerName: string;
     playerCountry: string;
     playerFlag: string;
@@ -528,6 +613,7 @@ export interface GameHandle {
   getSavedGames(): SavedGameState[];
   resumeSavedGame(modeKey: string): boolean;
   getRewardsState(): RewardsState;
+  bindSyncCode(code: string): Promise<{ ok: boolean; restored: boolean; message: string }>;
 }
 
 declare global {

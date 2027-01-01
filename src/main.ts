@@ -10,6 +10,7 @@ import { FireworksOverlay } from './fireworks';
 import { renderFlagSvg } from './flags';
 import {
   GlobalLeaderboardErrorReason,
+  fetchCloudPlayerProfile,
   fetchGlobalLeaderboard,
   submitGlobalScore,
 } from './globalLeaderboard';
@@ -21,11 +22,14 @@ import {
   formatSavedCount,
   formatStage,
   formatStageCompact,
+  formatStreakNextHint,
+  formatSyncRestored,
   formatVariantModeTag,
   formatVariantSavedBadge,
   formatWeeklyResetCountdown,
   formatWeeklyResetLocalHint,
   getBundle,
+  getLocalizedCountryName,
 } from './i18n';
 import {
   DEFAULT_SETTINGS,
@@ -39,6 +43,7 @@ import {
   getOrCreateDefaultNickname,
   getOrCreatePlayerId,
   hasCachedCustomNickname,
+  hasCachedPlayerId,
   isLegacyDefaultName,
   loadAllSavedGames,
   loadBestScore,
@@ -47,11 +52,13 @@ import {
   loadFeaturedMode,
   loadLeaderboard,
   loadNickname,
+  loadPlayerId,
   loadProgression,
   loadSettings,
   makeDailySaveModeKey,
   makeProgressionKey,
   makeSaveModeKey,
+  normalizeSyncCode,
   readAllLocalSavedGames,
   readCachedCountry,
   readCachedDailyCompletions,
@@ -66,8 +73,10 @@ import {
   saveDailyCompletion,
   saveFeaturedMode,
   saveNickname,
+  savePlayerId,
   saveProgression,
   saveSettings,
+  syncCloudProfileToLocalLeaderboard,
   updatePlayerLeaderboardProfile,
   writeLocalSavedGame,
 } from './storage';
@@ -103,6 +112,7 @@ import {
   GameSettings,
   GlobalLeaderboardEntry,
   GridSize,
+  LANGUAGE_OPTIONS,
   Language,
   LeaderboardEntry,
   LeaderboardMode,
@@ -121,8 +131,10 @@ import {
   getCurrentWeekKey,
   getDifficultyConfig,
   getEffectiveWeeklyScore,
+  getLanguageOption,
   getNextWeeklyResetDate,
   getVariantConfig,
+  normalizeLanguage,
 } from './types';
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -153,6 +165,7 @@ class SudokuApp {
   private leaderboard: LeaderboardEntry[] = [];
   private dailyCompletions: DailyCompletionsMap = readCachedDailyCompletions();
   private bestScore = 0;
+  private hadCachedPlayerIdAtBoot = hasCachedPlayerId();
   private playerId = getOrCreatePlayerId();
   private hadCachedNicknameAtBoot = hasCachedCustomNickname();
   private initialBootLanguage: Language = this.settings.language;
@@ -167,6 +180,14 @@ class SudokuApp {
   private toastQueue: AchievementId[] = [];
   private toastTimer: number | null = null;
   private activeToastId: AchievementId | null = null;
+  private syncCopyTimer: number | null = null;
+  private syncBindingInProgress = false;
+  private lastSyncStatus: {
+    kind: 'invalid' | 'binding' | 'restored' | 'bound' | 'offline' | 'already';
+    tone: 'success' | 'error' | 'info';
+    name?: string;
+    totalScore?: number;
+  } | null = null;
 
   // Navigation state
   private currentScreen: ScreenId = 'title';
@@ -228,6 +249,7 @@ class SudokuApp {
   private modalSaves: HTMLElement;
   private modalResumeChoice: HTMLElement;
   private modalRewards: HTMLElement;
+  private langPopoverBackdrop: HTMLElement;
   private boardWrap: HTMLElement;
 
   constructor() {
@@ -245,6 +267,7 @@ class SudokuApp {
     this.modalSaves = byId('modal-saves');
     this.modalResumeChoice = byId('modal-resume-choice');
     this.modalRewards = byId('modal-rewards');
+    this.langPopoverBackdrop = byId('lang-popover-backdrop');
     this.boardWrap = byId('board-wrap');
 
     // Hydrate local mid-game saves synchronously so Home UI renders immediately
@@ -264,6 +287,7 @@ class SudokuApp {
       onBurst: (intensity) => this.audio.playFireworkPop(intensity),
     });
 
+    this.buildLanguageSelectors();
     this.applyLanguage();
     this.bindEvents();
     this.registerWindowHandle();
@@ -282,6 +306,7 @@ class SudokuApp {
       remoteSaves,
       loadedRewards,
       dailyComps,
+      hydratedPlayerId,
     ] = await Promise.all([
       loadSettings(),
       loadLeaderboard(),
@@ -291,7 +316,9 @@ class SudokuApp {
       loadAllSavedGames(),
       loadRewards(),
       loadDailyCompletions(),
+      loadPlayerId(this.hadCachedPlayerIdAtBoot),
     ]);
+    this.playerId = hydratedPlayerId;
     this.settings = settings;
     if (!this.hadCachedNicknameAtBoot && settings.language !== this.initialBootLanguage) {
       resetDeviceDefaultNickname(settings.language);
@@ -369,7 +396,7 @@ class SudokuApp {
     const lang = this.settings.language;
     const b = getBundle(lang);
     const country = getCountryByCode(this.countryCode);
-    const countryLabel = lang === 'zh' ? country.nameZh : country.nameEn;
+    const countryLabel = getLocalizedCountryName(country, lang);
     const weeklyScore = this.getPlayerWeeklyScore();
     const totalScore = this.getPlayerTotalScore();
 
@@ -451,14 +478,7 @@ class SudokuApp {
     byId('rewards-achievements-count').textContent = `${unlockedIds.length}/${ACHIEVEMENTS.length}`;
     byId('btn-rewards-done').textContent = b.done;
 
-    const streakNextText =
-      nextStreakPts > 0
-        ? lang === 'zh'
-          ? `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextStreakPts} 分`
-          : `${b.rewardsSummaryBest} ${bestStreak} · Next +${nextStreakPts} pt`
-        : lang === 'zh'
-          ? `${b.rewardsSummaryBest} ${bestStreak} · 2连胜起 +1 分`
-          : `${b.rewardsSummaryBest} ${bestStreak} · 2+ Streak +1 pt`;
+    const streakNextText = formatStreakNextHint(lang, bestStreak, nextStreakPts);
 
     byId('rewards-summary-grid').innerHTML = `
       <div class="rewards-stat-card${streak > 0 ? ' streak-hot' : ''}">
@@ -596,7 +616,7 @@ class SudokuApp {
       btn.type = 'button';
       btn.className = `country-btn${c.code === this.countryCode ? ' active' : ''}`;
       btn.dataset.country = c.code;
-      const label = lang === 'zh' ? c.nameZh : c.nameEn;
+      const label = getLocalizedCountryName(c, lang);
       btn.innerHTML = `${renderFlagSvg(c.code, {
         className: 'flag-svg flag-svg-picker',
         width: 24,
@@ -619,7 +639,7 @@ class SudokuApp {
   private syncCountryPickerSelection(): void {
     const lang = this.settings.language;
     const current = getCountryByCode(this.countryCode);
-    const currentLabel = lang === 'zh' ? current.nameZh : current.nameEn;
+    const currentLabel = getLocalizedCountryName(current, lang);
     byId('settings-country-current').innerHTML = `${renderFlagSvg(current.code, {
       className: 'flag-svg flag-svg-inline',
       width: 18,
@@ -705,25 +725,105 @@ class SudokuApp {
     );
   }
 
+  private buildLanguageSelectors(): void {
+    const grid = byId('lang-popover-grid');
+    grid.innerHTML = '';
+    for (const opt of LANGUAGE_OPTIONS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'lang-option-btn';
+      btn.dataset.lang = opt.code;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(opt.code === this.settings.language));
+      btn.innerHTML = `<span class="lang-option-name">${escapeHtml(opt.nativeName)}</span><span class="lang-option-check" aria-hidden="true">✓</span>`;
+      btn.addEventListener('click', () => {
+        this.unlockAudio();
+        this.audio.play('btn');
+        this.closeLanguagePopover();
+        this.setLanguage(opt.code);
+      });
+      grid.appendChild(btn);
+    }
+
+    const select = byId<HTMLSelectElement>('select-language');
+    select.innerHTML = '';
+    for (const opt of LANGUAGE_OPTIONS) {
+      const optionEl = document.createElement('option');
+      optionEl.value = opt.code;
+      optionEl.textContent = opt.nativeName;
+      select.appendChild(optionEl);
+    }
+  }
+
+  private syncLanguageSelectors(): void {
+    const lang = this.settings.language;
+    const langOpt = getLanguageOption(lang);
+    const b = getBundle(lang);
+    byId('home-lang-label').textContent = langOpt.shortLabel;
+    byId('play-lang-label').textContent = langOpt.shortLabel;
+    const tooltip = `${b.languageLabel}: ${langOpt.nativeName}`;
+    byId('btn-home-lang').title = tooltip;
+    byId('btn-home-lang').setAttribute('aria-label', tooltip);
+    byId('btn-play-lang').title = tooltip;
+    byId('btn-play-lang').setAttribute('aria-label', tooltip);
+    byId('lang-popover-title').textContent = b.languageLabel;
+
+    const buttons = byId('lang-popover-grid').querySelectorAll<HTMLButtonElement>('.lang-option-btn');
+    buttons.forEach((btn) => {
+      const active = btn.dataset.lang === lang;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    const select = byId<HTMLSelectElement>('select-language');
+    if (select.value !== lang) {
+      select.value = lang;
+    }
+  }
+
+  private openLanguagePopover(): void {
+    this.syncLanguageSelectors();
+    this.langPopoverBackdrop.classList.remove('hidden');
+    byId('btn-home-lang').setAttribute('aria-expanded', 'true');
+    byId('btn-play-lang').setAttribute('aria-expanded', 'true');
+  }
+
+  private closeLanguagePopover(): void {
+    if (!this.langPopoverBackdrop.classList.contains('hidden')) {
+      this.langPopoverBackdrop.classList.add('hidden');
+    }
+    byId('btn-home-lang').setAttribute('aria-expanded', 'false');
+    byId('btn-play-lang').setAttribute('aria-expanded', 'false');
+  }
+
+  private toggleLanguagePopover(): void {
+    this.unlockAudio();
+    this.audio.play('btn');
+    if (this.langPopoverBackdrop.classList.contains('hidden')) {
+      this.openLanguagePopover();
+    } else {
+      this.closeLanguagePopover();
+    }
+  }
+
   public setLanguage(lang: Language): void {
-    if (this.settings.language === lang) return;
-    this.settings.language = lang;
+    const cleanLang: Language = normalizeLanguage(lang) ?? 'en';
+    if (this.settings.language === cleanLang) {
+      this.syncLanguageSelectors();
+      return;
+    }
+    this.settings.language = cleanLang;
     void saveSettings(this.settings);
     this.applyLanguage();
     this.syncSettingsUI();
     this.syncWindowState();
   }
 
-  private toggleLanguage(): void {
-    this.unlockAudio();
-    this.audio.play('btn');
-    this.setLanguage(this.settings.language === 'en' ? 'zh' : 'en');
-  }
-
   private applyLanguage(): void {
     const lang = this.settings.language;
+    const langOpt = getLanguageOption(lang);
     const b = getBundle(lang);
-    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    document.documentElement.lang = langOpt.htmlLang;
     document.title = b.appTitle;
 
     // Home header & banner
@@ -738,8 +838,7 @@ class SudokuApp {
     byId('btn-home-sound').title = b.toggleSound;
     byId('btn-home-settings').title = b.settings;
     byId('btn-home-settings').setAttribute('aria-label', b.settings);
-    byId('btn-home-lang').textContent = lang === 'en' ? '中文' : 'EN';
-    byId('btn-play-lang').textContent = lang === 'en' ? '中文' : 'EN';
+    this.syncLanguageSelectors();
     byId('quick-badge').textContent = b.featuredMode;
     this.syncFeaturedBanner();
     byId('btn-quick-play').textContent = b.startGame;
@@ -780,14 +879,17 @@ class SudokuApp {
     byId<HTMLInputElement>('input-player-name').placeholder = getOrCreateDefaultNickname(lang);
     byId('lbl-set-nationality').textContent = b.nationalityLabel;
     this.buildCountryPicker();
+    byId('lbl-set-sync-title').textContent = b.syncSectionTitle;
+    byId('lbl-set-sync-hint').textContent = b.syncSectionHint;
+    byId('lbl-set-sync-my-code').textContent = b.syncMyCodeLabel;
+    byId<HTMLInputElement>('input-sync-code').placeholder = b.syncInputPlaceholder;
+    this.syncCrossDeviceUI();
     byId('lbl-set-lang').textContent = b.languageLabel;
     byId('lbl-set-music').textContent = b.bgMusic;
     byId('lbl-set-sfx').textContent = b.sfx;
     byId('lbl-set-autoclear').textContent = b.autoClearNotes;
     byId('lbl-set-highlight').textContent = b.highlightSame;
     byId('btn-settings-done').textContent = b.done;
-    byId('btn-lang-en').classList.toggle('active', lang === 'en');
-    byId('btn-lang-zh').classList.toggle('active', lang === 'zh');
 
     // Result modal static controls
     byId('btn-result-continue').textContent = b.secondChance;
@@ -1089,11 +1191,7 @@ class SudokuApp {
           ? `<div class="card-continue-pill"><span class="card-continue-dot" aria-hidden="true"></span><span>${escapeHtml(formatVariantSavedBadge(lang, sizeSaves.length, sizeSaves[0].progressPercent))}</span></div>`
           : '';
       const sizeBadgeText =
-        g.bonusPoints > 0
-          ? `+${g.bonusPoints} ${b.ptsUnit}`
-          : lang === 'zh'
-            ? '基础'
-            : 'Base';
+        g.bonusPoints > 0 ? `+${g.bonusPoints} ${b.ptsUnit}` : b.sizeBaseBadge;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'select-card';
@@ -1372,15 +1470,25 @@ class SudokuApp {
     window.addEventListener('keydown', onFirstGesture, { once: true });
 
     // Language switchers
-    byId('btn-home-lang').addEventListener('click', () => this.toggleLanguage());
-    byId('btn-play-lang').addEventListener('click', () => this.toggleLanguage());
-    byId('btn-lang-en').addEventListener('click', () => {
-      this.audio.play('btn');
-      this.setLanguage('en');
+    byId('btn-home-lang').addEventListener('click', () => this.toggleLanguagePopover());
+    byId('btn-play-lang').addEventListener('click', () => this.toggleLanguagePopover());
+    this.langPopoverBackdrop.addEventListener('click', (e) => {
+      if (e.target === this.langPopoverBackdrop) {
+        this.closeLanguagePopover();
+      }
     });
-    byId('btn-lang-zh').addEventListener('click', () => {
+    byId<HTMLSelectElement>('select-language').addEventListener('change', (e) => {
+      this.unlockAudio();
       this.audio.play('btn');
-      this.setLanguage('zh');
+      const val = normalizeLanguage((e.target as HTMLSelectElement).value);
+      if (val) {
+        this.setLanguage(val);
+      }
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.langPopoverBackdrop.classList.contains('hidden')) {
+        this.closeLanguagePopover();
+      }
     });
 
     // Home / Layer 1 buttons
@@ -1646,6 +1754,27 @@ class SudokuApp {
     };
     byId('btn-settings-close').addEventListener('click', closeSettings);
     byId('btn-settings-done').addEventListener('click', closeSettings);
+
+    byId('btn-sync-copy').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      void this.copySyncCode();
+    });
+
+    const syncCodeInput = byId<HTMLInputElement>('input-sync-code');
+    byId('btn-sync-bind').addEventListener('click', () => {
+      this.unlockAudio();
+      this.audio.play('btn');
+      void this.bindSyncCode(syncCodeInput.value);
+    });
+    syncCodeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.unlockAudio();
+        this.audio.play('btn');
+        void this.bindSyncCode(syncCodeInput.value);
+      }
+    });
 
     byId<HTMLInputElement>('toggle-music').addEventListener('change', (e) => {
       this.settings.musicEnabled = (e.target as HTMLInputElement).checked;
@@ -2963,7 +3092,7 @@ class SudokuApp {
         const safeName = escapeHtml(entry.player_name);
         const flagCode = entry.country ?? (isMe ? this.countryCode : undefined);
         const flagCountry = flagCode ? getCountryByCode(flagCode) : null;
-        const flagLabel = flagCountry ? (lang === 'zh' ? flagCountry.nameZh : flagCountry.nameEn) : '';
+        const flagLabel = flagCountry ? getLocalizedCountryName(flagCountry, lang) : '';
         const flagHtml = flagCountry
           ? `<span class="lb-flag" title="${escapeHtml(flagLabel)}" aria-label="${escapeHtml(flagLabel)}">${renderFlagSvg(flagCountry.code, { className: 'flag-svg flag-svg-lb', width: 18, height: 12 })}</span>`
           : '';
@@ -3028,7 +3157,7 @@ class SudokuApp {
       const safeName = escapeHtml(entry.nickname);
       const flagCode = entry.countryCode ?? (isMe ? this.countryCode : undefined);
       const flagCountry = flagCode ? getCountryByCode(flagCode) : null;
-      const flagLabel = flagCountry ? (lang === 'zh' ? flagCountry.nameZh : flagCountry.nameEn) : '';
+      const flagLabel = flagCountry ? getLocalizedCountryName(flagCountry, lang) : '';
       const flagHtml = flagCountry
         ? `<span class="lb-flag" title="${escapeHtml(flagLabel)}" aria-label="${escapeHtml(flagLabel)}">${renderFlagSvg(flagCountry.code, { className: 'flag-svg flag-svg-lb', width: 18, height: 12 })}</span>`
         : '';
@@ -3092,6 +3221,7 @@ class SudokuApp {
       this.paused = true;
       this.saveCurrentGame();
     }
+    this.setSyncStatus(null);
     this.syncSettingsUI();
     this.modalSettings.classList.remove('hidden');
     const grid = byId('country-picker-grid');
@@ -3103,6 +3233,210 @@ class SudokuApp {
     }
   }
 
+  private renderSyncStatus(): void {
+    const el = byId('sync-status-msg');
+    if (!this.lastSyncStatus) {
+      el.textContent = '';
+      el.className = 'sync-status hidden';
+      return;
+    }
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    let msg = '';
+    switch (this.lastSyncStatus.kind) {
+      case 'invalid':
+        msg = b.syncErrInvalid;
+        break;
+      case 'binding':
+        msg = b.syncBindingBtn;
+        break;
+      case 'restored':
+        msg = formatSyncRestored(
+          lang,
+          this.lastSyncStatus.name ?? this.nickname,
+          this.lastSyncStatus.totalScore ?? 0
+        );
+        break;
+      case 'bound':
+        msg = b.syncOkBound;
+        break;
+      case 'offline':
+        msg = b.syncOkOffline;
+        break;
+      case 'already':
+        msg = b.syncOkAlready;
+        break;
+    }
+    el.textContent = msg;
+    el.className = `sync-status ${this.lastSyncStatus.tone}`;
+  }
+
+  private setSyncStatus(
+    status: {
+      kind: 'invalid' | 'binding' | 'restored' | 'bound' | 'offline' | 'already';
+      tone: 'success' | 'error' | 'info';
+      name?: string;
+      totalScore?: number;
+    } | null
+  ): void {
+    this.lastSyncStatus = status;
+    this.renderSyncStatus();
+  }
+
+  private syncCrossDeviceUI(): void {
+    const b = getBundle(this.settings.language);
+    const codeEl = byId('sync-code-display');
+    codeEl.textContent = this.playerId;
+    codeEl.classList.toggle('is-legacy', this.playerId.length > 18);
+
+    const copyBtn = byId('btn-sync-copy');
+    if (this.syncCopyTimer === null) {
+      copyBtn.textContent = b.syncCopyBtn;
+      copyBtn.classList.remove('copied');
+    } else {
+      copyBtn.textContent = `✓ ${b.syncCopiedBtn}`;
+      copyBtn.classList.add('copied');
+    }
+
+    const bindBtn = byId<HTMLButtonElement>('btn-sync-bind');
+    bindBtn.disabled = this.syncBindingInProgress;
+    bindBtn.textContent = this.syncBindingInProgress ? b.syncBindingBtn : b.syncBindBtn;
+    this.renderSyncStatus();
+  }
+
+  private async copySyncCode(): Promise<void> {
+    const text = this.playerId;
+    let copied = false;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.top = '-9999px';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        ta.setSelectionRange(0, text.length);
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        copied = true;
+      } catch {
+        // Ignore clipboard fallback errors
+      }
+    }
+
+    if (this.syncCopyTimer !== null) {
+      window.clearTimeout(this.syncCopyTimer);
+    }
+    const b = getBundle(this.settings.language);
+    const copyBtn = byId('btn-sync-copy');
+    copyBtn.textContent = `✓ ${b.syncCopiedBtn}`;
+    copyBtn.classList.add('copied');
+    this.syncCopyTimer = window.setTimeout(() => {
+      this.syncCopyTimer = null;
+      this.syncCrossDeviceUI();
+    }, 2000);
+  }
+
+  public async bindSyncCode(
+    rawInput: string
+  ): Promise<{ ok: boolean; restored: boolean; message: string }> {
+    const lang = this.settings.language;
+    const b = getBundle(lang);
+    const normalized = normalizeSyncCode(rawInput);
+    if (!normalized) {
+      this.setSyncStatus({ kind: 'invalid', tone: 'error' });
+      this.audio.play('mistake');
+      return { ok: false, restored: false, message: b.syncErrInvalid };
+    }
+
+    if (this.syncBindingInProgress) {
+      return { ok: false, restored: false, message: b.syncBindingBtn };
+    }
+
+    const wasSameCode = normalized === this.playerId;
+    this.syncBindingInProgress = true;
+    this.setSyncStatus({ kind: 'binding', tone: 'info' });
+    this.syncCrossDeviceUI();
+
+    try {
+      this.playerId = await savePlayerId(normalized);
+      const inputEl = byId<HTMLInputElement>('input-sync-code');
+      inputEl.value = '';
+
+      const cloudRes = await fetchCloudPlayerProfile(this.playerId);
+      let restored = false;
+      let message: string;
+      let statusDesc: {
+        kind: 'restored' | 'bound' | 'offline' | 'already';
+        tone: 'success' | 'info';
+        name?: string;
+        totalScore?: number;
+      };
+
+      if (cloudRes.ok && cloudRes.found && cloudRes.profile) {
+        const prof = cloudRes.profile;
+        restored = true;
+        if (prof.player_name && !isLegacyDefaultName(prof.player_name)) {
+          const cleanName = sanitizeNickname(prof.player_name, lang);
+          this.nickname = cleanName;
+          await saveNickname(cleanName, lang);
+        }
+        if (prof.country) {
+          const cleanCountry = sanitizeCountryCode(prof.country);
+          this.countryCode = cleanCountry;
+          await saveCountry(cleanCountry);
+        }
+        this.leaderboard = await syncCloudProfileToLocalLeaderboard({
+          playerId: this.playerId,
+          nickname: this.nickname,
+          countryCode: this.countryCode,
+          cloudTotalScore: prof.total_score,
+          cloudWeeklyScore: prof.weekly_score,
+          cloudGamesCleared: prof.games_cleared,
+          weekKey: prof.week_key,
+        });
+        this.bestScore = this.leaderboard.reduce((m, e) => Math.max(m, e.score), 0);
+        message = formatSyncRestored(lang, this.nickname, prof.total_score);
+        statusDesc = {
+          kind: 'restored',
+          tone: 'success',
+          name: this.nickname,
+          totalScore: prof.total_score,
+        };
+      } else if (cloudRes.ok) {
+        message = wasSameCode ? b.syncOkAlready : b.syncOkBound;
+        statusDesc = wasSameCode
+          ? { kind: 'already', tone: 'info' }
+          : { kind: 'bound', tone: 'success' };
+      } else {
+        message = b.syncOkOffline;
+        statusDesc = { kind: 'offline', tone: 'info' };
+      }
+
+      this.setSyncStatus(statusDesc);
+      this.syncSettingsUI();
+      this.syncHomeProfileBar();
+      this.renderLeaderboard();
+      this.syncWindowState();
+      this.audio.play('place');
+      return { ok: true, restored, message };
+    } finally {
+      this.syncBindingInProgress = false;
+      this.syncCrossDeviceUI();
+    }
+  }
+
   private closeAllModals(): void {
     this.modalPause.classList.add('hidden');
     this.modalSettings.classList.add('hidden');
@@ -3111,6 +3445,7 @@ class SudokuApp {
     this.modalSaves.classList.add('hidden');
     this.modalResumeChoice.classList.add('hidden');
     this.modalRewards.classList.add('hidden');
+    this.closeLanguagePopover();
     this.pendingResumeChoice = null;
     this.fireworks.stop();
   }
@@ -3121,12 +3456,12 @@ class SudokuApp {
       nameInput.value = this.nickname;
     }
     this.syncCountryPickerSelection();
+    this.syncCrossDeviceUI();
     byId<HTMLInputElement>('toggle-music').checked = this.settings.musicEnabled;
     byId<HTMLInputElement>('toggle-sfx').checked = this.settings.sfxEnabled;
     byId<HTMLInputElement>('toggle-autoclear').checked = this.settings.autoClearNotes;
     byId<HTMLInputElement>('toggle-highlight').checked = this.settings.highlightSameDigits;
-    byId('btn-lang-en').classList.toggle('active', this.settings.language === 'en');
-    byId('btn-lang-zh').classList.toggle('active', this.settings.language === 'zh');
+    this.syncLanguageSelectors();
     const homeSound = byId('btn-home-sound');
     homeSound.classList.toggle(
       'muted',
@@ -3413,6 +3748,7 @@ class SudokuApp {
         unlockedAchievementsCount: getUnlockedAchievementIds(this.rewards).length,
         unlockedAchievements: getUnlockedAchievementIds(this.rewards),
         playerId: this.playerId,
+        syncCode: this.playerId,
         playerName: this.nickname,
         playerCountry: this.countryCode,
         playerFlag: getCountryByCode(this.countryCode).flag,
@@ -3454,6 +3790,7 @@ class SudokuApp {
         clearedVariants: this.rewards.clearedVariants.slice(),
         unlockedAchievements: { ...this.rewards.unlockedAchievements },
       }),
+      bindSyncCode: (code: string) => this.bindSyncCode(code),
     };
     this.syncWindowState();
   }
@@ -3507,6 +3844,7 @@ class SudokuApp {
     s.unlockedAchievementsCount = unlockedIds.length;
     s.unlockedAchievements = unlockedIds;
     s.playerId = this.playerId;
+    s.syncCode = this.playerId;
     s.playerName = this.nickname;
     s.playerCountry = this.countryCode;
     s.playerFlag = getCountryByCode(this.countryCode).flag;

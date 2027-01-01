@@ -21,6 +21,7 @@ import {
   getEffectiveWeeklyScore,
   getGridSizeConfig,
   getVariantConfig,
+  normalizeLanguage,
 } from './types';
 
 const KEY_SETTINGS = 'sudoku_settings_v1';
@@ -172,7 +173,13 @@ export async function saveProgression(prog: DifficultyProgression): Promise<void
 export function readCachedLanguage(): Language {
   try {
     const val = window.localStorage.getItem(LOCAL_LANG_KEY);
-    if (val === 'zh' || val === 'en') return val;
+    const normalized = normalizeLanguage(val);
+    if (normalized) {
+      if (val !== normalized) {
+        writeCachedLanguage(normalized);
+      }
+      return normalized;
+    }
   } catch {
     // Ignore storage access errors in restricted iframes
   }
@@ -225,8 +232,7 @@ export async function loadSettings(): Promise<GameSettings> {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_SETTINGS, language: cachedLang };
   }
-  const language: Language =
-    raw.language === 'zh' || raw.language === 'en' ? raw.language : cachedLang;
+  const language: Language = normalizeLanguage(raw.language) ?? cachedLang;
   writeCachedLanguage(language);
   return {
     language,
@@ -257,8 +263,12 @@ export async function saveSettings(settings: GameSettings): Promise<void> {
 const LOCAL_NICKNAME_KEY = 'sudoku_nickname_v1';
 const LOCAL_DEVICE_DEFAULT_NAME_KEY = 'sudoku_device_default_name_v1';
 const LOCAL_PLAYER_ID_KEY = 'sudoku_player_id_v1';
+const KEY_PLAYER_ID = 'sudoku_player_id_v1';
 const LEGACY_GENERIC_PLAYER_RE = /^(?:player|玩家)(?:[\s_#-]*\d{1,6})?$/i;
 const MAX_NICKNAME_LEN = 20;
+const SYNC_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SUDO_CODE_COMPACT_RE = /^SUDO([A-Z0-9]{8})$/i;
 
 const CUTE_ADJECTIVES_ZH = [
   '灵动', '聪明', '机智', '软萌', '元气', '闪亮', '星光', '绒毛',
@@ -292,22 +302,41 @@ function randomUint32(): number {
   return Math.floor(Math.random() * 0xffffffff);
 }
 
-function generatePlayerId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
+export function generateSyncCode(): string {
+  const chars: string[] = [];
+  for (let i = 0; i < 8; i++) {
+    chars.push(SYNC_CODE_ALPHABET[randomUint32() % SYNC_CODE_ALPHABET.length]);
   }
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+  return `SUDO-${chars.slice(0, 4).join('')}-${chars.slice(4, 8).join('')}`;
+}
+
+export function normalizeSyncCode(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Match SUDO-XXXX-XXXX (accepting optional dashes or spaces)
+  const compact = trimmed.replace(/[\s-]+/g, '').toUpperCase();
+  const sudoMatch = SUDO_CODE_COMPACT_RE.exec(compact);
+  if (sudoMatch) {
+    const body = sudoMatch[1];
+    return `SUDO-${body.slice(0, 4)}-${body.slice(4, 8)}`;
   }
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+
+  // Backward compatibility: allow existing UUID player_ids
+  if (UUID_RE.test(trimmed)) {
+    return trimmed.toLowerCase();
+  }
+
+  return null;
+}
+
+export function hasCachedPlayerId(): boolean {
+  try {
+    const stored = window.localStorage.getItem(LOCAL_PLAYER_ID_KEY);
+    return typeof stored === 'string' && stored.trim().length >= 8;
+  } catch {
+    return false;
+  }
 }
 
 export function getOrCreatePlayerId(): string {
@@ -323,7 +352,7 @@ export function getOrCreatePlayerId(): string {
   } catch {
     // Ignore storage access errors in restricted iframes
   }
-  const generated = generatePlayerId();
+  const generated = generateSyncCode();
   memoryPlayerId = generated;
   try {
     window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, generated);
@@ -331,6 +360,37 @@ export function getOrCreatePlayerId(): string {
     // Ignore storage access errors
   }
   return generated;
+}
+
+export function writeCachedPlayerId(playerId: string): string {
+  const clean = playerId.trim();
+  memoryPlayerId = clean;
+  try {
+    window.localStorage.setItem(LOCAL_PLAYER_ID_KEY, clean);
+  } catch {
+    // Ignore storage access errors
+  }
+  return clean;
+}
+
+export async function loadPlayerId(hadLocalAtBoot: boolean): Promise<string> {
+  const current = getOrCreatePlayerId();
+  const remote = await loadState<string | null>(KEY_PLAYER_ID, null);
+  if (
+    !hadLocalAtBoot &&
+    typeof remote === 'string' &&
+    remote.trim().length >= 8
+  ) {
+    return writeCachedPlayerId(remote.trim());
+  }
+  await saveState(KEY_PLAYER_ID, current);
+  return current;
+}
+
+export async function savePlayerId(playerId: string): Promise<string> {
+  const clean = writeCachedPlayerId(playerId);
+  await saveState(KEY_PLAYER_ID, clean);
+  return clean;
 }
 
 export function isLegacyDefaultName(name: string): boolean {
@@ -348,10 +408,29 @@ export function hasCachedCustomNickname(): boolean {
   }
 }
 
+const CUTE_ADJECTIVES_ZH_TW = [
+  '靈動', '聰明', '機智', '軟萌', '元氣', '閃亮', '星光', '絨毛',
+  '輕盈', '悠閒', '呆萌', '暖心', '奇思', '妙算', '萌趣', '晴空',
+];
+const CUTE_NOUNS_ZH_TW = [
+  '小狐', '柴犬', '企鵝', '熊貓', '倉鼠', '橘貓', '小鹿', '刺蝟',
+  '海獺', '無尾熊', '九宮', '數獨', '星格', '方陣', '小兔', '松鼠',
+];
+
 export function generateCuteDefaultNickname(lang?: Language): string {
   const activeLang = lang ?? readCachedLanguage();
-  const adjectives = activeLang === 'zh' ? CUTE_ADJECTIVES_ZH : CUTE_ADJECTIVES_EN;
-  const nouns = activeLang === 'zh' ? CUTE_NOUNS_ZH : CUTE_NOUNS_EN;
+  const adjectives =
+    activeLang === 'zh-CN'
+      ? CUTE_ADJECTIVES_ZH
+      : activeLang === 'zh-TW'
+        ? CUTE_ADJECTIVES_ZH_TW
+        : CUTE_ADJECTIVES_EN;
+  const nouns =
+    activeLang === 'zh-CN'
+      ? CUTE_NOUNS_ZH
+      : activeLang === 'zh-TW'
+        ? CUTE_NOUNS_ZH_TW
+        : CUTE_NOUNS_EN;
   const adj = adjectives[randomUint32() % adjectives.length];
   const noun = nouns[randomUint32() % nouns.length];
   const num = String(1000 + (randomUint32() % 9000));
@@ -895,6 +974,104 @@ export async function updatePlayerLeaderboardProfile(
   if (!changed) return list;
   const merged = mergeLeaderboardByVariant(updated).slice(0, 120);
   await saveState(KEY_LEADERBOARD, merged);
+  return merged;
+}
+
+export async function syncCloudProfileToLocalLeaderboard(params: {
+  playerId: string;
+  nickname: string;
+  countryCode: string;
+  cloudTotalScore: number;
+  cloudWeeklyScore: number;
+  cloudGamesCleared: number;
+  weekKey?: string;
+}): Promise<LeaderboardEntry[]> {
+  const list = await loadLeaderboard();
+  const currentWeekKey = params.weekKey || getCurrentWeekKey();
+  const cleanName = sanitizeNickname(params.nickname);
+  const cleanCountry = sanitizeCountryCode(params.countryCode);
+  const nameKey = cleanName.trim().toLowerCase();
+
+  let changed = false;
+  let localTotal = 0;
+  let localWeekly = 0;
+
+  const updated = list.map((entry) => {
+    const matchesPlayer =
+      (entry.playerId && entry.playerId === params.playerId) ||
+      (!entry.playerId && entry.nickname.trim().toLowerCase() === nameKey);
+    if (!matchesPlayer) return entry;
+    localTotal += entry.score;
+    localWeekly += getEffectiveWeeklyScore(entry, currentWeekKey);
+    if (
+      entry.nickname !== cleanName ||
+      entry.countryCode !== cleanCountry ||
+      entry.playerId !== params.playerId
+    ) {
+      changed = true;
+      return {
+        ...entry,
+        playerId: params.playerId,
+        nickname: cleanName,
+        countryCode: cleanCountry,
+      };
+    }
+    return entry;
+  });
+
+  const targetTotal = Math.max(0, Math.round(params.cloudTotalScore));
+  const targetWeekly = Math.max(0, Math.round(params.cloudWeeklyScore));
+  const deltaTotal = Math.max(0, targetTotal - localTotal);
+  const deltaWeekly = Math.max(0, targetWeekly - localWeekly);
+
+  if (deltaTotal > 0 || deltaWeekly > 0) {
+    changed = true;
+    const existingClassicIdx = updated.findIndex(
+      (e) =>
+        e.variant === 'classic' &&
+        ((e.playerId && e.playerId === params.playerId) ||
+          e.nickname.trim().toLowerCase() === nameKey)
+    );
+    if (existingClassicIdx >= 0) {
+      const existing = updated[existingClassicIdx];
+      const prevWeekly = getEffectiveWeeklyScore(existing, currentWeekKey);
+      updated[existingClassicIdx] = {
+        ...existing,
+        playerId: params.playerId,
+        nickname: cleanName,
+        countryCode: cleanCountry,
+        score: existing.score + deltaTotal,
+        weeklyScore: prevWeekly + deltaWeekly,
+        weekKey: currentWeekKey,
+        gamesPlayed: Math.max(existing.gamesPlayed ?? 1, Math.max(1, params.cloudGamesCleared)),
+        createdAt: Date.now(),
+      };
+    } else {
+      updated.push({
+        id: `sync-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+        nickname: cleanName,
+        playerId: params.playerId,
+        countryCode: cleanCountry,
+        variant: 'classic',
+        size: 9,
+        difficulty: 'medium',
+        score: deltaTotal,
+        weeklyScore: deltaWeekly,
+        weekKey: currentWeekKey,
+        timeSeconds: 0,
+        mistakes: 0,
+        gamesPlayed: Math.max(1, params.cloudGamesCleared),
+        createdAt: Date.now(),
+        isSeed: false,
+      });
+    }
+  }
+
+  if (!changed) return list;
+  const merged = mergeLeaderboardByVariant(updated, currentWeekKey).slice(0, 120);
+  await saveState(KEY_LEADERBOARD, merged);
+  const topScore = merged.reduce((m, e) => Math.max(m, e.score), 0);
+  await saveState(KEY_BEST_SCORE, topScore);
   return merged;
 }
 

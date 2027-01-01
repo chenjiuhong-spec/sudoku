@@ -1,9 +1,16 @@
+import { ASIAN_TRANSLATIONS } from './i18nAsia';
+import { EURO_TRANSLATIONS } from './i18nEuro';
+import { EXTRA_TRANSLATIONS } from './i18nExtra';
+import { GLOBAL1_TRANSLATIONS } from './i18nGlobal1';
+import { GLOBAL2_TRANSLATIONS } from './i18nGlobal2';
 import {
   AchievementId,
+  CountryOption,
   DifficultyId,
   GridSize,
   Language,
   VariantId,
+  getLanguageOption,
 } from './types';
 
 export interface VariantText {
@@ -49,6 +56,7 @@ export interface TranslationBundle {
   step2of2: string;
   selectGridSize: string;
   selectGridSizeDesc: string;
+  sizeBaseBadge: string;
   selectDifficulty: string;
   best: string;
   score: string;
@@ -103,6 +111,18 @@ export interface TranslationBundle {
   autoClearNotes: string;
   highlightSame: string;
   done: string;
+  syncSectionTitle: string;
+  syncSectionHint: string;
+  syncMyCodeLabel: string;
+  syncCopyBtn: string;
+  syncCopiedBtn: string;
+  syncInputPlaceholder: string;
+  syncBindBtn: string;
+  syncBindingBtn: string;
+  syncErrInvalid: string;
+  syncOkBound: string;
+  syncOkOffline: string;
+  syncOkAlready: string;
   puzzleSolved: string;
   mistakeLimit: string;
   basePlacement: string;
@@ -210,6 +230,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     step2of2: 'Step 2 of 2',
     selectGridSize: 'Select Grid Size',
     selectGridSizeDesc: 'Classic Sudoku · 12×12 and 16×16 grids grant bonus points',
+    sizeBaseBadge: 'Base',
     selectDifficulty: 'Select Difficulty',
     best: 'Best',
     score: 'Score',
@@ -264,6 +285,18 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     autoClearNotes: 'Auto-Clear Notes',
     highlightSame: 'Highlight Matching Digits',
     done: 'Done',
+    syncSectionTitle: 'Cross-Device Sync',
+    syncSectionHint: 'Share your player profile and scores across multiple devices',
+    syncMyCodeLabel: 'My Sync Code',
+    syncCopyBtn: 'Copy',
+    syncCopiedBtn: 'Copied!',
+    syncInputPlaceholder: 'SUDO-XXXX-XXXX',
+    syncBindBtn: 'Bind / Restore',
+    syncBindingBtn: 'Syncing...',
+    syncErrInvalid: 'Invalid Sync Code. Use SUDO-XXXX-XXXX or a valid Player ID.',
+    syncOkBound: 'Sync Code bound! Future scores will sync under this code.',
+    syncOkOffline: 'Sync Code bound locally (offline). Scores will sync once online.',
+    syncOkAlready: 'Already bound to this Sync Code. Cloud profile checked.',
     puzzleSolved: 'Puzzle Solved!',
     mistakeLimit: 'Mistake Limit Reached',
     basePlacement: 'Base Clear',
@@ -482,7 +515,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       expert: { name: 'Expert', tagline: 'Extreme deduction · Base +8 pts', pointsBadge: '+8 pts' },
     },
   },
-  zh: {
+  'zh-CN': {
     appTitle: '数独逻辑竞技场',
     appSubtitle: '选择一种数独玩法，或立即开始挑战',
     leaderboard: '排行榜',
@@ -500,6 +533,7 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     step2of2: '第 2 / 2 步',
     selectGridSize: '选择盘面尺寸',
     selectGridSizeDesc: '经典数独 · 12×12 与 16×16 大盘面附带额外加分',
+    sizeBaseBadge: '基础',
     selectDifficulty: '选择难度',
     best: '最高分',
     score: '得分',
@@ -554,6 +588,18 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
     autoClearNotes: '自动清除笔记',
     highlightSame: '高亮相同数字',
     done: '完成',
+    syncSectionTitle: '跨设备同步',
+    syncSectionHint: '在多台设备间共享玩家身份与积分',
+    syncMyCodeLabel: '我的同步码',
+    syncCopyBtn: '复制',
+    syncCopiedBtn: '已复制',
+    syncInputPlaceholder: 'SUDO-XXXX-XXXX',
+    syncBindBtn: '绑定/恢复',
+    syncBindingBtn: '同步中...',
+    syncErrInvalid: '同步码格式无效，请输入 SUDO-XXXX-XXXX 或有效玩家 ID。',
+    syncOkBound: '已绑定同步码！后续成绩将自动同步至此账号。',
+    syncOkOffline: '已在本地绑定同步码（当前离线），联网后将自动同步。',
+    syncOkAlready: '当前已绑定该同步码，已检查云端数据。',
     puzzleSolved: '解谜成功！',
     mistakeLimit: '失误次数已达上限',
     basePlacement: '基础通关',
@@ -772,20 +818,127 @@ export const TRANSLATIONS: Record<Language, TranslationBundle> = {
       expert: { name: '专家', tagline: '极限推理 · 基础 +8 分', pointsBadge: '+8 分' },
     },
   },
+  ...ASIAN_TRANSLATIONS,
+  ...EURO_TRANSLATIONS,
+  ...EXTRA_TRANSLATIONS,
+  ...GLOBAL1_TRANSLATIONS,
+  ...GLOBAL2_TRANSLATIONS,
 };
 
 export function getBundle(lang: Language): TranslationBundle {
   return TRANSLATIONS[lang] ?? TRANSLATIONS.en;
 }
 
-export function formatStage(lang: Language, stage: number): string {
-  const s = Math.max(1, Math.floor(stage));
-  return lang === 'zh' ? `第 ${s} 关` : `Stage ${s}`;
+const GLOBAL_COUNTRY_LABEL: Record<Language, string> = {
+  en: 'Global',
+  'zh-CN': '全球',
+  'zh-TW': '全球',
+  ja: 'グローバル',
+  ko: '글로벌',
+  es: 'Global',
+  fr: 'Mondial',
+  de: 'Weltweit',
+  pt: 'Global',
+  it: 'Globale',
+  ru: 'Весь мир',
+  id: 'Global',
+  th: 'ทั่วโลก',
+  vi: 'Toàn cầu',
+  ar: 'عالمي',
+  hi: 'वैश्विक',
+  tr: 'Küresel',
+  nl: 'Wereldwijd',
+  pl: 'Świat',
+  uk: 'Увесь світ',
+};
+
+const regionDisplayNamesCache = new Map<Language, Intl.DisplayNames | null>();
+
+function getRegionDisplayNames(lang: Language): Intl.DisplayNames | null {
+  if (regionDisplayNamesCache.has(lang)) {
+    return regionDisplayNamesCache.get(lang) ?? null;
+  }
+  try {
+    const opt = getLanguageOption(lang);
+    const dn =
+      typeof Intl !== 'undefined' && typeof Intl.DisplayNames === 'function'
+        ? new Intl.DisplayNames([opt.htmlLang], { type: 'region' })
+        : null;
+    regionDisplayNamesCache.set(lang, dn);
+    return dn;
+  } catch {
+    regionDisplayNamesCache.set(lang, null);
+    return null;
+  }
 }
 
-export function formatStageCompact(lang: Language, stage: number): string {
+export function getLocalizedCountryName(country: CountryOption, lang: Language): string {
+  if (lang === 'zh-CN') return country.nameZh;
+  if (lang === 'en') return country.nameEn;
+  if (country.code === 'UN') return GLOBAL_COUNTRY_LABEL[lang] ?? country.nameEn;
+  const dn = getRegionDisplayNames(lang);
+  if (dn) {
+    try {
+      const localized = dn.of(country.code);
+      if (localized && localized !== country.code) {
+        return localized;
+      }
+    } catch {
+      // Fallback to English name
+    }
+  }
+  return country.nameEn;
+}
+
+export function formatStage(lang: Language, stage: number): string {
   const s = Math.max(1, Math.floor(stage));
-  return lang === 'zh' ? `#${s}` : `#${s}`;
+  switch (lang) {
+    case 'zh-CN':
+      return `第 ${s} 关`;
+    case 'zh-TW':
+      return `第 ${s} 關`;
+    case 'ja':
+      return `ステージ ${s}`;
+    case 'ko':
+      return `스테이지 ${s}`;
+    case 'es':
+      return `Nivel ${s}`;
+    case 'fr':
+      return `Niveau ${s}`;
+    case 'de':
+      return `Stufe ${s}`;
+    case 'pt':
+      return `Nível ${s}`;
+    case 'it':
+      return `Livello ${s}`;
+    case 'ru':
+      return `Этап ${s}`;
+    case 'id':
+      return `Tahap ${s}`;
+    case 'th':
+      return `ด่าน ${s}`;
+    case 'vi':
+      return `Màn ${s}`;
+    case 'ar':
+      return `المرحلة ${s}`;
+    case 'hi':
+      return `चरण ${s}`;
+    case 'tr':
+      return `Aşama ${s}`;
+    case 'nl':
+      return `Level ${s}`;
+    case 'pl':
+      return `Etap ${s}`;
+    case 'uk':
+      return `Етап ${s}`;
+    default:
+      return `Stage ${s}`;
+  }
+}
+
+export function formatStageCompact(_lang: Language, stage: number): string {
+  const s = Math.max(1, Math.floor(stage));
+  return `#${s}`;
 }
 
 export function formatVariantModeTag(
@@ -815,18 +968,93 @@ export function formatFeaturedModeDesc(
 
 export function formatGamesCount(lang: Language, count: number): string {
   const n = Math.max(1, Math.floor(count));
-  if (lang === 'zh') {
-    return `${n} 局`;
+  switch (lang) {
+    case 'zh-CN':
+    case 'zh-TW':
+      return `${n} 局`;
+    case 'ja':
+      return `${n} 戦`;
+    case 'ko':
+      return `${n} 판`;
+    case 'es':
+      return n === 1 ? '1 partida' : `${n} partidas`;
+    case 'fr':
+      return n === 1 ? '1 partie' : `${n} parties`;
+    case 'de':
+      return n === 1 ? '1 Spiel' : `${n} Spiele`;
+    case 'pt':
+      return n === 1 ? '1 jogo' : `${n} jogos`;
+    case 'it':
+      return n === 1 ? '1 partita' : `${n} partite`;
+    case 'ru':
+      return `${n} игр.`;
+    case 'id':
+      return `${n} game`;
+    case 'th':
+      return `${n} เกม`;
+    case 'vi':
+      return `${n} ván`;
+    case 'ar':
+      return n === 1 ? 'لعبة 1' : `${n} ألعاب`;
+    case 'hi':
+      return `${n} खेल`;
+    case 'tr':
+      return `${n} oyun`;
+    case 'nl':
+      return n === 1 ? '1 spel' : `${n} spellen`;
+    case 'pl':
+      return n === 1 ? '1 gra' : `${n} gier`;
+    case 'uk':
+      return `${n} ігор`;
+    default:
+      return n === 1 ? '1 Game' : `${n} Games`;
   }
-  return n === 1 ? '1 Game' : `${n} Games`;
 }
 
 export function formatGamesCleared(lang: Language, count: number): string {
   const n = Math.max(0, Math.floor(count));
-  if (lang === 'zh') {
-    return `已通关 ${n} 局`;
+  switch (lang) {
+    case 'zh-CN':
+      return `已通关 ${n} 局`;
+    case 'zh-TW':
+      return `已通關 ${n} 局`;
+    case 'ja':
+      return `${n} クリア`;
+    case 'ko':
+      return `${n} 클리어`;
+    case 'es':
+      return `${n} resueltos`;
+    case 'fr':
+      return `${n} résolus`;
+    case 'de':
+      return `${n} gelöst`;
+    case 'pt':
+      return `${n} vencidos`;
+    case 'it':
+      return `${n} risolti`;
+    case 'ru':
+      return `Решено: ${n}`;
+    case 'id':
+      return `${n} selesai`;
+    case 'th':
+      return `ผ่าน ${n} ด่าน`;
+    case 'vi':
+      return `Đã xong ${n}`;
+    case 'ar':
+      return `أُكمل ${n}`;
+    case 'hi':
+      return `${n} हल`;
+    case 'tr':
+      return `${n} çözüldü`;
+    case 'nl':
+      return `${n} opgelost`;
+    case 'pl':
+      return `Ukończono: ${n}`;
+    case 'uk':
+      return `Розв’язано: ${n}`;
+    default:
+      return `${n} Cleared`;
   }
-  return n === 1 ? '1 Cleared' : `${n} Cleared`;
 }
 
 export function formatAutoSaved(
@@ -835,15 +1063,62 @@ export function formatAutoSaved(
   weeklyTotal: number,
   allTimeTotal: number
 ): string {
-  if (lang === 'zh') {
-    return `+${addedScore} 分 · 本周：${weeklyTotal.toLocaleString()} · 总积分：${allTimeTotal.toLocaleString()}`;
+  const b = getBundle(lang);
+  const w = weeklyTotal.toLocaleString();
+  const t = allTimeTotal.toLocaleString();
+  if (lang === 'zh-CN') {
+    return `+${addedScore} 分 · 本周：${w} · 总积分：${t}`;
   }
-  return `+${addedScore} pts · Weekly: ${weeklyTotal.toLocaleString()} · Total: ${allTimeTotal.toLocaleString()}`;
+  if (lang === 'zh-TW') {
+    return `+${addedScore} 分 · 本週：${w} · 總積分：${t}`;
+  }
+  return `+${addedScore} ${b.ptsUnit} · ${b.weeklyScoreShort}: ${w} · ${b.totalScoreShort}: ${t}`;
 }
 
 export function formatSavedCount(lang: Language, count: number): string {
   const n = Math.max(1, Math.floor(count));
-  return lang === 'zh' ? `全部存档 (${n})` : `All Saved (${n})`;
+  switch (lang) {
+    case 'zh-CN':
+      return `全部存档 (${n})`;
+    case 'zh-TW':
+      return `全部存檔 (${n})`;
+    case 'ja':
+      return `すべて (${n})`;
+    case 'ko':
+      return `전체 저장 (${n})`;
+    case 'es':
+      return `Guardadas (${n})`;
+    case 'fr':
+      return `Sauvegardes (${n})`;
+    case 'de':
+      return `Alle (${n})`;
+    case 'pt':
+      return `Salvos (${n})`;
+    case 'it':
+      return `Salvate (${n})`;
+    case 'ru':
+      return `Все (${n})`;
+    case 'id':
+      return `Tersimpan (${n})`;
+    case 'th':
+      return `ทั้งหมด (${n})`;
+    case 'vi':
+      return `Đã lưu (${n})`;
+    case 'ar':
+      return `المحفوظة (${n})`;
+    case 'hi':
+      return `सहेजे गए (${n})`;
+    case 'tr':
+      return `Kayıtlı (${n})`;
+    case 'nl':
+      return `Opgeslagen (${n})`;
+    case 'pl':
+      return `Zapisane (${n})`;
+    case 'uk':
+      return `Усі (${n})`;
+    default:
+      return `All Saved (${n})`;
+  }
 }
 
 export function formatVariantSavedBadge(
@@ -851,14 +1126,170 @@ export function formatVariantSavedBadge(
   count: number,
   progressPercent: number
 ): string {
+  const b = getBundle(lang);
   if (count > 1) {
-    return lang === 'zh' ? `${count} 个进度` : `${count} Saved`;
+    switch (lang) {
+      case 'zh-CN':
+        return `${count} 个进度`;
+      case 'zh-TW':
+        return `${count} 個進度`;
+      case 'ja':
+        return `${count} 件保存`;
+      case 'ko':
+        return `${count}개 저장`;
+      case 'es':
+        return `${count} guard.`;
+      case 'fr':
+        return `${count} sauv.`;
+      case 'de':
+        return `${count} offen`;
+      case 'pt':
+        return `${count} salvos`;
+      case 'it':
+        return `${count} salv.`;
+      case 'ru':
+        return `${count} сохр.`;
+      case 'id':
+        return `${count} simpan`;
+      case 'th':
+        return `บันทึก ${count}`;
+      case 'vi':
+        return `${count} đã lưu`;
+      case 'ar':
+        return `${count} محفوظ`;
+      case 'hi':
+        return `${count} सहेजे`;
+      case 'tr':
+        return `${count} kayıt`;
+      case 'nl':
+        return `${count} open`;
+      case 'pl':
+        return `${count} zapis.`;
+      case 'uk':
+        return `${count} збер.`;
+      default:
+        return `${count} Saved`;
+    }
   }
-  return lang === 'zh' ? `继续 · ${progressPercent}%` : `Continue · ${progressPercent}%`;
+  return `${b.continueBtn} · ${progressPercent}%`;
 }
 
-const WEEKDAYS_EN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
-const WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
+export function formatStreakNextHint(
+  lang: Language,
+  bestStreak: number,
+  nextStreakPts: number
+): string {
+  const b = getBundle(lang);
+  if (nextStreakPts > 0) {
+    switch (lang) {
+      case 'zh-CN':
+        return `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextStreakPts} 分`;
+      case 'zh-TW':
+        return `${b.rewardsSummaryBest} ${bestStreak} · 下局 +${nextStreakPts} 分`;
+      case 'ja':
+        return `${b.rewardsSummaryBest} ${bestStreak} · 次回 +${nextStreakPts} 点`;
+      case 'ko':
+        return `${b.rewardsSummaryBest} ${bestStreak} · 다음 +${nextStreakPts} 점`;
+      case 'es':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Sig. +${nextStreakPts} pt`;
+      case 'fr':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Suiv. +${nextStreakPts} pt`;
+      case 'de':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Nächste +${nextStreakPts} Pkt`;
+      case 'pt':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Próx. +${nextStreakPts} pt`;
+      case 'it':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Pross. +${nextStreakPts} pt`;
+      case 'ru':
+        return `${b.rewardsSummaryBest} ${bestStreak} · След. +${nextStreakPts}`;
+      case 'id':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Berikut +${nextStreakPts} pt`;
+      case 'th':
+        return `${b.rewardsSummaryBest} ${bestStreak} · ตาหน้า +${nextStreakPts}`;
+      case 'vi':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Tiếp +${nextStreakPts} đ`;
+      case 'ar':
+        return `${b.rewardsSummaryBest} ${bestStreak} · التالي +${nextStreakPts}`;
+      case 'hi':
+        return `${b.rewardsSummaryBest} ${bestStreak} · अगला +${nextStreakPts}`;
+      case 'tr':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Sonraki +${nextStreakPts} p`;
+      case 'nl':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Volg. +${nextStreakPts} pt`;
+      case 'pl':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Nast. +${nextStreakPts} pkt`;
+      case 'uk':
+        return `${b.rewardsSummaryBest} ${bestStreak} · Наст. +${nextStreakPts}`;
+      default:
+        return `${b.rewardsSummaryBest} ${bestStreak} · Next +${nextStreakPts} pt`;
+    }
+  }
+  switch (lang) {
+    case 'zh-CN':
+      return `${b.rewardsSummaryBest} ${bestStreak} · 2连胜起 +1 分`;
+    case 'zh-TW':
+      return `${b.rewardsSummaryBest} ${bestStreak} · 2連勝起 +1 分`;
+    case 'ja':
+      return `${b.rewardsSummaryBest} ${bestStreak} · 2連勝〜 +1 点`;
+    case 'ko':
+      return `${b.rewardsSummaryBest} ${bestStreak} · 2연승+ +1 점`;
+    case 'es':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Racha 2+ +1 pt`;
+    case 'fr':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Série 2+ +1 pt`;
+    case 'de':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Serie 2+ +1 Pkt`;
+    case 'pt':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Série 2+ +1 pt`;
+    case 'it':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Serie 2+ +1 pt`;
+    case 'ru':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Серия 2+ +1`;
+    case 'id':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Seri 2+ +1 pt`;
+    case 'th':
+      return `${b.rewardsSummaryBest} ${bestStreak} · ชนะติด 2+ +1`;
+    case 'vi':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Chuỗi 2+ +1 đ`;
+    case 'ar':
+      return `${b.rewardsSummaryBest} ${bestStreak} · سلسلة 2+ (+1)`;
+    case 'hi':
+      return `${b.rewardsSummaryBest} ${bestStreak} · लय 2+ +1 अंक`;
+    case 'tr':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Seri 2+ +1 p`;
+    case 'nl':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Reeks 2+ +1 pt`;
+    case 'pl':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Seria 2+ +1 pkt`;
+    case 'uk':
+      return `${b.rewardsSummaryBest} ${bestStreak} · Серія 2+ +1`;
+    default:
+      return `${b.rewardsSummaryBest} ${bestStreak} · 2+ Streak +1 pt`;
+  }
+}
+
+const WEEKDAYS_BY_LANG: Record<Language, readonly string[]> = {
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  'zh-CN': ['周日', '周一', '周二', '周三', '周四', '周五', '周六'],
+  'zh-TW': ['週日', '週一', '週二', '週三', '週四', '週五', '週六'],
+  ja: ['日', '月', '火', '水', '木', '金', '土'],
+  ko: ['일', '월', '화', '수', '목', '금', '토'],
+  es: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
+  fr: ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'],
+  de: ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'],
+  pt: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
+  it: ['Dom', 'Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab'],
+  ru: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
+  id: ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'],
+  th: ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'],
+  vi: ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'],
+  ar: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'],
+  hi: ['रवि', 'सोम', 'मंगल', 'बुध', 'गुरु', 'शुक्र', 'शनि'],
+  tr: ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'],
+  nl: ['Zo', 'Ma', 'Di', 'Wo', 'Do', 'Vr', 'Za'],
+  pl: ['Nd', 'Pn', 'Wt', 'Śr', 'Cz', 'Pt', 'Sb'],
+  uk: ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
+};
 
 export function formatWeeklyResetCountdown(
   lang: Language,
@@ -872,32 +1303,281 @@ export function formatWeeklyResetCountdown(
   const minutes = totalMinutes % 60;
 
   if (days > 0) {
-    return lang === 'zh'
-      ? `距重置还剩 ${days}天${hours}小时`
-      : `${days}d ${hours}h left`;
+    switch (lang) {
+      case 'zh-CN':
+        return `距重置还剩 ${days}天${hours}小时`;
+      case 'zh-TW':
+        return `距重置還剩 ${days}天${hours}小時`;
+      case 'ja':
+        return `リセットまで ${days}日${hours}時間`;
+      case 'ko':
+        return `초기화까지 ${days}일 ${hours}시간`;
+      case 'es':
+        return `Faltan ${days}d ${hours}h`;
+      case 'fr':
+        return `${days}j ${hours}h rest.`;
+      case 'de':
+        return `Noch ${days}T ${hours}Std`;
+      case 'pt':
+        return `Restam ${days}d ${hours}h`;
+      case 'it':
+        return `Mancano ${days}g ${hours}h`;
+      case 'ru':
+        return `Осталось ${days}д ${hours}ч`;
+      case 'id':
+        return `Sisa ${days}h ${hours}j`;
+      case 'th':
+        return `อีก ${days}วัน ${hours}ชม.`;
+      case 'vi':
+        return `Còn ${days} ngày ${hours}g`;
+      case 'ar':
+        return `المتبقي ${days}ي ${hours}س`;
+      case 'hi':
+        return `${days}दि ${hours}घं शेष`;
+      case 'tr':
+        return `${days}g ${hours}sa kaldı`;
+      case 'nl':
+        return `Nog ${days}d ${hours}u`;
+      case 'pl':
+        return `Zostało ${days}d ${hours}g`;
+      case 'uk':
+        return `Залишилось ${days}д ${hours}г`;
+      default:
+        return `${days}d ${hours}h left`;
+    }
   }
   if (hours > 0) {
-    return lang === 'zh'
-      ? `距重置还剩 ${hours}小时${minutes}分`
-      : `${hours}h ${minutes}m left`;
+    switch (lang) {
+      case 'zh-CN':
+        return `距重置还剩 ${hours}小时${minutes}分`;
+      case 'zh-TW':
+        return `距重置還剩 ${hours}小時${minutes}分`;
+      case 'ja':
+        return `リセットまで ${hours}時間${minutes}分`;
+      case 'ko':
+        return `초기화까지 ${hours}시간 ${minutes}분`;
+      case 'es':
+        return `Faltan ${hours}h ${minutes}m`;
+      case 'fr':
+        return `${hours}h ${minutes}m rest.`;
+      case 'de':
+        return `Noch ${hours}Std ${minutes}Min`;
+      case 'pt':
+        return `Restam ${hours}h ${minutes}m`;
+      case 'it':
+        return `Mancano ${hours}h ${minutes}m`;
+      case 'ru':
+        return `Осталось ${hours}ч ${minutes}м`;
+      case 'id':
+        return `Sisa ${hours}j ${minutes}m`;
+      case 'th':
+        return `อีก ${hours}ชม. ${minutes}น.`;
+      case 'vi':
+        return `Còn ${hours}g ${minutes}p`;
+      case 'ar':
+        return `المتبقي ${hours}س ${minutes}د`;
+      case 'hi':
+        return `${hours}घं ${minutes}मि शेष`;
+      case 'tr':
+        return `${hours}sa ${minutes}dk kaldı`;
+      case 'nl':
+        return `Nog ${hours}u ${minutes}m`;
+      case 'pl':
+        return `Zostało ${hours}g ${minutes}m`;
+      case 'uk':
+        return `Залишилось ${hours}г ${minutes}хв`;
+      default:
+        return `${hours}h ${minutes}m left`;
+    }
   }
   if (minutes >= 1) {
-    return lang === 'zh'
-      ? `距重置还剩 ${minutes}分钟`
-      : `${minutes}m left`;
+    switch (lang) {
+      case 'zh-CN':
+        return `距重置还剩 ${minutes}分钟`;
+      case 'zh-TW':
+        return `距重置還剩 ${minutes}分鐘`;
+      case 'ja':
+        return `リセットまで ${minutes}分`;
+      case 'ko':
+        return `초기화까지 ${minutes}분`;
+      case 'es':
+        return `Faltan ${minutes}m`;
+      case 'fr':
+        return `${minutes}m rest.`;
+      case 'de':
+        return `Noch ${minutes}Min`;
+      case 'pt':
+        return `Restam ${minutes}m`;
+      case 'it':
+        return `Mancano ${minutes}m`;
+      case 'ru':
+        return `Осталось ${minutes}м`;
+      case 'id':
+        return `Sisa ${minutes}m`;
+      case 'th':
+        return `อีก ${minutes} นาที`;
+      case 'vi':
+        return `Còn ${minutes} phút`;
+      case 'ar':
+        return `المتبقي ${minutes}د`;
+      case 'hi':
+        return `${minutes}मि शेष`;
+      case 'tr':
+        return `${minutes}dk kaldı`;
+      case 'nl':
+        return `Nog ${minutes}m`;
+      case 'pl':
+        return `Zostało ${minutes}m`;
+      case 'uk':
+        return `Залишилось ${minutes}хв`;
+      default:
+        return `${minutes}m left`;
+    }
   }
-  return lang === 'zh' ? '即将重置' : '<1m left';
+  switch (lang) {
+    case 'zh-CN':
+      return '即将重置';
+    case 'zh-TW':
+      return '即將重置';
+    case 'ja':
+      return 'まもなくリセット';
+    case 'ko':
+      return '곧 초기화';
+    case 'es':
+      return '<1m';
+    case 'fr':
+      return '<1m';
+    case 'de':
+      return '<1 Min';
+    case 'pt':
+      return '<1m';
+    case 'it':
+      return '<1m';
+    case 'ru':
+      return '<1 мин';
+    case 'id':
+      return '<1m';
+    case 'th':
+      return 'ใกล้รีเซ็ต';
+    case 'vi':
+      return '<1 phút';
+    case 'ar':
+      return '<1د';
+    case 'hi':
+      return '<1मि';
+    case 'tr':
+      return '<1dk';
+    case 'nl':
+      return '<1m';
+    case 'pl':
+      return '<1m';
+    case 'uk':
+      return '<1 хв';
+    default:
+      return '<1m left';
+  }
 }
 
 export function formatWeeklyResetLocalHint(lang: Language, resetDate: Date): string {
   const dayIdx = resetDate.getDay();
-  const weekday = lang === 'zh' ? WEEKDAYS_ZH[dayIdx] : WEEKDAYS_EN[dayIdx];
+  const weekdays = WEEKDAYS_BY_LANG[lang] ?? WEEKDAYS_BY_LANG.en;
+  const weekday = weekdays[dayIdx];
   const hh = String(resetDate.getHours()).padStart(2, '0');
   const mm = String(resetDate.getMinutes()).padStart(2, '0');
   const timeStr = `${hh}:${mm}`;
-  if (lang === 'zh') {
-    return `将于当地时间 ${weekday} ${timeStr} 重置`;
+  switch (lang) {
+    case 'zh-CN':
+      return `将于当地时间 ${weekday} ${timeStr} 重置`;
+    case 'zh-TW':
+      return `將於當地時間 ${weekday} ${timeStr} 重置`;
+    case 'ja':
+      return `現地時間 ${weekday}曜 ${timeStr} にリセット`;
+    case 'ko':
+      return `현지 시간 ${weekday}요일 ${timeStr} 초기화`;
+    case 'es':
+      return `Reinicio: ${weekday} ${timeStr} (hora local)`;
+    case 'fr':
+      return `Réinit. ${weekday} ${timeStr} (heure locale)`;
+    case 'de':
+      return `Reset: ${weekday} ${timeStr} (Ortszeit)`;
+    case 'pt':
+      return `Reinicia ${weekday} ${timeStr} (hora local)`;
+    case 'it':
+      return `Reset: ${weekday} ${timeStr} (ora locale)`;
+    case 'ru':
+      return `Сброс: ${weekday} ${timeStr} (местн.)`;
+    case 'id':
+      return `Reset ${weekday} ${timeStr} (waktu lokal)`;
+    case 'th':
+      return `รีเซ็ต ${weekday} ${timeStr} (เวลาท้องถิ่น)`;
+    case 'vi':
+      return `Đặt lại: ${weekday} ${timeStr} (giờ địa phương)`;
+    case 'ar':
+      return `إعادة الضبط: ${weekday} ${timeStr} (توقيتك)`;
+    case 'hi':
+      return `रीसेट: ${weekday} ${timeStr} (स्थानीय समय)`;
+    case 'tr':
+      return `Sıfırlama: ${weekday} ${timeStr} (yerel saat)`;
+    case 'nl':
+      return `Reset: ${weekday} ${timeStr} (lokale tijd)`;
+    case 'pl':
+      return `Reset: ${weekday} ${timeStr} (czas lokalny)`;
+    case 'uk':
+      return `Скидання: ${weekday} ${timeStr} (місц.)`;
+    default:
+      return `Resets ${weekday} ${timeStr} your time`;
   }
-  return `Resets ${weekday} ${timeStr} your time`;
 }
+
+export function formatSyncRestored(
+  lang: Language,
+  name: string,
+  totalScore: number
+): string {
+  const scoreStr = totalScore.toLocaleString();
+  switch (lang) {
+    case 'zh-CN':
+      return `同步成功！已恢复「${name}」（总积分：${scoreStr}）`;
+    case 'zh-TW':
+      return `同步成功！已還原「${name}」（總積分：${scoreStr}）`;
+    case 'ja':
+      return `同期完了！「${name}」を復元しました（${scoreStr} 点）`;
+    case 'ko':
+      return `동기화 완료! "${name}" 복원됨 (${scoreStr} 점)`;
+    case 'es':
+      return `¡Sincronizado! Restaurado "${name}" (${scoreStr} pts)`;
+    case 'fr':
+      return `Synchronisé ! "${name}" restauré (${scoreStr} pts)`;
+    case 'de':
+      return `Synchronisiert! "${name}" wiederhergestellt (${scoreStr} Pkt)`;
+    case 'pt':
+      return `Sincronizado! "${name}" restaurado (${scoreStr} pts)`;
+    case 'it':
+      return `Sincronizzato! Ripristinato "${name}" (${scoreStr} pt)`;
+    case 'ru':
+      return `Синхронизировано! "${name}" (${scoreStr} очк.)`;
+    case 'id':
+      return `Tersinkron! "${name}" dipulihkan (${scoreStr} pt)`;
+    case 'th':
+      return `ซิงก์สำเร็จ! กู้คืน "${name}" แล้ว (${scoreStr} คะแนน)`;
+    case 'vi':
+      return `Đã đồng bộ! Khôi phục "${name}" (${scoreStr} đ)`;
+    case 'ar':
+      return `تمت المزامنة! استعادة "${name}" (${scoreStr} ن)`;
+    case 'hi':
+      return `सिंक पूर्ण! "${name}" पुनर्स्थापित (${scoreStr} अंक)`;
+    case 'tr':
+      return `Senkronlandı! "${name}" geri yüklendi (${scoreStr} p)`;
+    case 'nl':
+      return `Gesynchroniseerd! "${name}" hersteld (${scoreStr} pt)`;
+    case 'pl':
+      return `Zsynchronizowano! Przywrócono "${name}" (${scoreStr} pkt)`;
+    case 'uk':
+      return `Синхронізовано! Відновлено "${name}" (${scoreStr} б.)`;
+    default:
+      return `Synced! Restored "${name}" (${scoreStr} pts)`;
+  }
+}
+
+
 

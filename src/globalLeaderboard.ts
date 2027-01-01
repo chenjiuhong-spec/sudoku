@@ -415,3 +415,61 @@ export async function fetchGlobalLeaderboard(
     entries: aggregateGlobalEntries(succeededLists, clampedLimit, weekKey),
   };
 }
+
+export interface CloudPlayerProfile {
+  player_id: string;
+  player_name: string;
+  country?: string;
+  weekly_score: number;
+  total_score: number;
+  games_cleared: number;
+  week_key: string;
+}
+
+export interface FetchCloudProfileResult {
+  ok: boolean;
+  found: boolean;
+  profile?: CloudPlayerProfile;
+  reason?: GlobalLeaderboardErrorReason;
+  error?: string;
+}
+
+export async function fetchCloudPlayerProfile(
+  playerId: string,
+  weekKey: string = getCurrentWeekKey()
+): Promise<FetchCloudProfileResult> {
+  const target = playerId.trim();
+  if (!target) {
+    return { ok: true, found: false };
+  }
+  const res = await fetchGlobalLeaderboard('all', 100, weekKey);
+  if (!res.ok) {
+    return {
+      ok: false,
+      found: false,
+      reason: res.reason,
+      error: res.error,
+    };
+  }
+  const lowerTarget = target.toLowerCase();
+  const match =
+    res.entries.find((e) => e.player_id === target) ??
+    res.entries.find((e) => e.player_id.trim().toLowerCase() === lowerTarget);
+  if (!match) {
+    return { ok: true, found: false };
+  }
+  return {
+    ok: true,
+    found: true,
+    profile: {
+      player_id: match.player_id,
+      player_name: match.player_name,
+      ...(match.country ? { country: match.country } : {}),
+      weekly_score: match.weekly_score,
+      total_score: match.total_score,
+      games_cleared: match.games_cleared,
+      week_key: match.week_key ?? weekKey,
+    },
+  };
+}
+

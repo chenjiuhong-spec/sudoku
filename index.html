@@ -19,8 +19,11 @@
               <p id="brand-sub" class="brand-sub sr-only">Choose a puzzle mode or jump right in</p>
             </div>
             <div class="header-actions">
-              <button id="btn-home-lang" class="icon-btn lang-icon-btn" type="button" aria-label="Switch Language" title="English / 中文">
-                <span>中文</span>
+              <button id="btn-home-lang" class="icon-btn lang-icon-btn" type="button" aria-label="Switch Language" aria-haspopup="listbox" aria-expanded="false" title="Language">
+                <span id="home-lang-label">EN</span>
+                <svg class="lang-chevron" viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
               </button>
               <button id="btn-home-sound" class="icon-btn" type="button" aria-label="Toggle Sound" title="Sound &amp; Music">
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -188,7 +191,12 @@
         </div>
 
         <div class="play-top-actions">
-          <button id="btn-play-lang" class="top-lang-btn" type="button" aria-label="Switch Language" title="English / 中文">中文</button>
+          <button id="btn-play-lang" class="top-lang-btn" type="button" aria-label="Switch Language" aria-haspopup="listbox" aria-expanded="false" title="Language">
+            <span id="play-lang-label">EN</span>
+            <svg class="lang-chevron" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
           <button id="btn-play-restart" class="top-icon-btn" type="button" aria-label="Restart Puzzle" title="Restart">
             <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
@@ -379,13 +387,28 @@
             </div>
             <div id="country-picker-grid" class="country-grid" role="radiogroup" aria-label="Select Nationality"></div>
           </div>
-          <div class="setting-row">
-            <span id="lbl-set-lang">Language</span>
-            <div class="lang-seg">
-              <button id="btn-lang-en" class="lang-seg-btn active" type="button">EN</button>
-              <button id="btn-lang-zh" class="lang-seg-btn" type="button">中文</button>
+          <div class="setting-row setting-row-sync">
+            <div class="sync-header">
+              <span id="lbl-set-sync-title" class="sync-title">Cross-Device Sync</span>
+              <span id="lbl-set-sync-hint" class="sync-hint">Share your player profile and scores across multiple devices</span>
             </div>
+            <div class="sync-code-box">
+              <div class="sync-code-meta">
+                <span id="lbl-set-sync-my-code" class="sync-code-label">My Sync Code</span>
+                <code id="sync-code-display" class="sync-code-value">SUDO-0000-0000</code>
+              </div>
+              <button id="btn-sync-copy" class="sync-copy-btn" type="button">Copy</button>
+            </div>
+            <div class="sync-bind-row">
+              <input id="input-sync-code" class="sync-code-input" type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="SUDO-XXXX-XXXX" aria-label="Sync Code">
+              <button id="btn-sync-bind" class="sync-bind-btn" type="button">Bind / Restore</button>
+            </div>
+            <div id="sync-status-msg" class="sync-status hidden" role="status" aria-live="polite"></div>
           </div>
+          <label class="setting-row" for="select-language">
+            <span id="lbl-set-lang">Language</span>
+            <select id="select-language" class="setting-lang-select" aria-label="Language"></select>
+          </label>
           <label class="setting-row">
             <span id="lbl-set-music">Background Music</span>
             <input id="toggle-music" type="checkbox" checked>
@@ -483,6 +506,16 @@
         </div>
 
         <button id="btn-rewards-done" class="primary-cta full-w" type="button">Done</button>
+      </div>
+    </div>
+
+    <!-- Floating Language Picker Popover -->
+    <div id="lang-popover-backdrop" class="lang-popover-backdrop hidden" role="dialog" aria-modal="false" aria-label="Select Language">
+      <div id="lang-popover-menu" class="lang-popover-menu">
+        <div class="lang-popover-header">
+          <span id="lang-popover-title" class="lang-popover-title">Language</span>
+        </div>
+        <div id="lang-popover-grid" class="lang-popover-grid" role="listbox" aria-label="Language"></div>
       </div>
     </div>
 
